@@ -37,6 +37,25 @@ static const int METRONOME_CHANNEL = 9;
 
 using DurationType = std::chrono::duration<int, std::micro>;
 
+PlaybackRequest::PlaybackRequest(const ConstScoreLocation &start_location)
+    : myStartLocation(start_location), myState(State::Pending)
+{
+}
+
+bool
+PlaybackRequest::claim()
+{
+    State expected = State::Pending;
+    return myState.compare_exchange_strong(expected, State::Claimed);
+}
+
+bool
+PlaybackRequest::cancelIfPending()
+{
+    State expected = State::Pending;
+    return myState.compare_exchange_strong(expected, State::Canceled);
+}
+
 MidiPlayer::MidiPlayer(SettingsManager &settings_manager)
     : mySettingsManager(settings_manager)
 {

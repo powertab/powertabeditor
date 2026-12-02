@@ -37,6 +37,7 @@ class InstrumentPanel;
 class ToolBox;
 class MidiPlayer;
 class Mixer;
+class PlaybackRequest;
 class PlaybackWidget;
 class Player;
 class QActionGroup;
@@ -439,6 +440,11 @@ private:
     std::unique_ptr<AutoBackup> myAutoBackup;
     std::unique_ptr<QThread> myMidiThread;
     MidiPlayer *myMidiPlayer = nullptr;
+    /// The most recently registered Play request, used so Stop can cancel
+    /// it before the MIDI worker claims it and to restore the caret to the
+    /// location captured when it was registered. Shared with the queued
+    /// callback posted to the MIDI thread.
+    std::shared_ptr<PlaybackRequest> myCurrentPlaybackRequest;
     std::unique_ptr<TuningDictionary> myTuningDictionary;
     /// Tracks whether we are currently in playback mode.
     bool myIsPlaying;

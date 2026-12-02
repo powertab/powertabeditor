@@ -67,6 +67,7 @@ set( srcs
     audio/test_mididevicesettings.cpp
     audio/test_midioutputdevice.cpp
     audio/test_midiplayer.cpp
+    audio/test_playbackrequest.cpp
 
     app/test_documentmanager.cpp
     app/test_settingsmanager.cpp

@@ -655,23 +655,38 @@ void PowerTabEditor::startStopPlayback(bool from_measure_start)
             myMidiPlayer, &MidiPlayer::liveChangePlaybackSpeed,
             Qt::ConnectionType(Qt::UniqueConnection | Qt::DirectConnection));
 
-        // Notify the MIDI thread to start playing.
+        // Notify the MIDI thread to start playing. Register the request
+        // before posting it so Stop can cancel it even if the MIDI worker
+        // hasn't claimed it yet (see PlaybackRequest) - the worker may
+        // still be behind a backlog of queued calls, and its playback loop
+        // doesn't process the Qt event loop once it starts.
         const ScoreLocation &location = getLocation();
         MidiPlaybackSettings initial_settings(
             myPlaybackWidget->getPlaybackSpeed(), location.getScore());
 
+        myCurrentPlaybackRequest = std::make_shared<PlaybackRequest>(location);
+
         QMetaObject::invokeMethod(
             myMidiPlayer,
-            [=, this]()
+            [=, this, request = myCurrentPlaybackRequest]()
             {
+                if (!request->claim())
+                    return;
                 myMidiPlayer->playScore(location, initial_settings);
             },
             Qt::QueuedConnection);
     }
     else
     {
-        // Ensure playback has finished.
-        myMidiPlayer->stopPlayback();
+        // If the request hasn't been claimed by the MIDI worker yet,
+        // cancel it directly and finish immediately rather than waiting
+        // on a worker that may still be behind a backlog of queued calls.
+        // Once claimed, fall back to the existing stop handling.
+        if (!myCurrentPlaybackRequest ||
+            !myCurrentPlaybackRequest->cancelIfPending())
+        {
+            myMidiPlayer->stopPlayback();
+        }
 
         myPlayPauseCommand->setText(tr("Play"));
         getCaret().setIsInPlaybackMode(false);
@@ -4256,8 +4271,17 @@ void PowerTabEditor::rewindPlaybackToStart()
 void PowerTabEditor::stopPlayback()
 {
     assert(myIsPlaying);
+    assert(myCurrentPlaybackRequest);
+
+    // Use the location captured on the UI thread when Play was pressed,
+    // not MidiPlayer::getStartLocation() - that's only set once the MIDI
+    // worker has actually claimed and started this request, and reading
+    // it before then is either stale (a previous request's value) or
+    // unset.
+    const ConstScoreLocation start_location =
+        myCurrentPlaybackRequest->getStartLocation();
     startStopPlayback();
-    getCaret().moveToLocation(myMidiPlayer->getStartLocation());
+    getCaret().moveToLocation(start_location);
 }
 
 void PowerTabEditor::toggleMetronome()

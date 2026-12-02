@@ -55,6 +55,50 @@ struct MidiPlaybackSettings
     std::vector<uint8_t> myPlayerPans;
 };
 
+/// Tracks one Play request from the moment the UI thread registers it
+/// through to the MIDI worker claiming (or not) it. playEvents() never
+/// processes the Qt event loop while it runs, so Stop can't rely on a
+/// queued call to cancel a request the worker hasn't started yet - it
+/// has to win or lose an atomic race with the worker's claim() instead.
+class PlaybackRequest
+{
+public:
+    explicit PlaybackRequest(const ConstScoreLocation &start_location);
+
+    /// Called by the MIDI worker, once, before it touches the score or
+    /// device for this request. Returns true if the claim succeeded
+    /// (atomically Pending -> Claimed); false if Stop already canceled it,
+    /// in which case the worker must not touch the score or device.
+    bool claim();
+
+    /// Called by the UI thread (Stop). Returns true if this request was
+    /// still Pending and is now canceled (atomically Pending -> Canceled,
+    /// so the worker's eventual claim() will fail); false if the worker
+    /// already claimed it, meaning the caller must fall back to an
+    /// active-cancellation path instead.
+    bool cancelIfPending();
+
+    /// The location captured by the UI thread when this request was
+    /// registered. Used to restore the caret on Stop without reading back
+    /// MidiPlayer's own start location, which may be unset or stale if
+    /// read before the worker has claimed this request.
+    const ConstScoreLocation &getStartLocation() const
+    {
+        return myStartLocation;
+    }
+
+private:
+    enum class State
+    {
+        Pending,
+        Claimed,
+        Canceled
+    };
+
+    ConstScoreLocation myStartLocation;
+    std::atomic<State> myState;
+};
+
 class MidiPlayer : public QObject
 {
     Q_OBJECT
