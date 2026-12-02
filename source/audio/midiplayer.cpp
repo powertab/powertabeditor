@@ -48,7 +48,12 @@ MidiPlayer::MidiPlayer(SettingsManager &settings_manager)
             QMetaObject::invokeMethod(this, &MidiPlayer::updateLiveSettings,
                                       Qt::DirectConnection);
 
-            // Add a queued event to update the device settings.
+            // Add a queued event to check whether the MIDI API/port changed
+            // and, if so, tear down and recreate the output device. This is
+            // a full RtMidi device teardown/recreate, not a lightweight
+            // update - updateDeviceSettings() guards it with a comparison
+            // against the last-attempted settings so an unrelated change
+            // (e.g. toggling the metronome) doesn't trigger it.
             QMetaObject::invokeMethod(this, &MidiPlayer::updateDeviceSettings);
         });
 }
@@ -74,6 +79,18 @@ MidiPlayer::init()
     updateDeviceSettings();
 }
 
+bool
+MidiPlayer::midiDeviceSettingsChanged(
+    const std::optional<std::pair<std::string, std::string>> &last_attempted,
+    const std::string &new_api, const std::string &new_port)
+{
+    if (!last_attempted)
+        return true;
+
+    return last_attempted->first != new_api ||
+           last_attempted->second != new_port;
+}
+
 void
 MidiPlayer::updateDeviceSettings()
 {
@@ -85,6 +102,11 @@ MidiPlayer::updateDeviceSettings()
         api = settings->get(Settings::MidiApiName);
         port = settings->get(Settings::MidiPortName);
     }
+
+    if (!midiDeviceSettingsChanged(myLastAttemptedMidiDevice, api, port))
+        return;
+
+    myLastAttemptedMidiDevice = std::make_pair(api, port);
 
     // Initialize RtMidi and set the port.
     myDevice = std::make_unique<MidiOutputDevice>();

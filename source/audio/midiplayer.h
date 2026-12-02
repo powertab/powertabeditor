@@ -29,6 +29,8 @@
 #include <score/generalmidi.h>
 #include <score/scorelocation.h>
 #include <score/systemlocation.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 class MidiEventList;
@@ -77,6 +79,17 @@ public:
 
     static MidiFile generateSingleNote(const ConstScoreLocation &location,
                                        const SettingsManager &settings);
+
+    /// Returns whether a MIDI output device (re)initialization attempt is
+    /// needed, given the API/port pair from the last attempt (unset if no
+    /// attempt has been made yet) and the newly-read API/port. True if
+    /// there is no prior attempt, or if either setting differs from it.
+    /// Pure, and independent of whether a device currently exists - a
+    /// pair that previously failed to initialize is not retried again
+    /// until it changes.
+    static bool midiDeviceSettingsChanged(
+        const std::optional<std::pair<std::string, std::string>> &last_attempted,
+        const std::string &new_api, const std::string &new_port);
 
 public slots:
     void init();
@@ -137,6 +150,10 @@ private:
     boost::signals2::scoped_connection mySettingsListener;
 
     std::unique_ptr<MidiOutputDevice> myDevice;
+    /// The API/port pair from the last device (re)initialization attempt;
+    /// unset until the first attempt. Only ever touched from the MIDI
+    /// thread (updateDeviceSettings() runs there exclusively).
+    std::optional<std::pair<std::string, std::string>> myLastAttemptedMidiDevice;
     std::atomic<bool> myMetronomeEnabled = false;
 
     /// Flag used to terminate playback.

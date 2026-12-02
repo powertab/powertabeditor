@@ -64,6 +64,7 @@ set( srcs
     actions/test_tremolobar.cpp
     actions/test_volumeswell.cpp
 
+    audio/test_mididevicesettings.cpp
     audio/test_midioutputdevice.cpp
 
     app/test_documentmanager.cpp
