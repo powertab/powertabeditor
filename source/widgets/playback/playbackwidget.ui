@@ -95,7 +95,7 @@
     </widget>
    </item>
    <item>
-    <widget class="QSpinBox" name="speedSpinner">
+    <widget class="QComboBox" name="speedComboBox">
      <property name="sizePolicy">
       <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
        <horstretch>0</horstretch>
@@ -107,6 +107,21 @@
      </property>
      <property name="toolTip">
       <string>Adjusts the current playback speed.</string>
+     </property>
+     <property name="editable">
+      <bool>true</bool>
+     </property>
+     <property name="currentIndex">
+      <number>-1</number>
+     </property>
+     <property name="insertPolicy">
+      <enum>QComboBox::InsertPolicy::NoInsert</enum>
+     </property>
+     <property name="sizeAdjustPolicy">
+      <enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum>
+     </property>
+     <property name="minimumContentsLength">
+      <number>3</number>
      </property>
     </widget>
    </item>

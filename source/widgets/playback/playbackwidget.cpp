@@ -31,6 +31,7 @@
 
 #include <QAction>
 #include <QButtonGroup>
+#include <QLineEdit>
 
 static QString getShortcutHint(const QAction &action)
 {
@@ -151,11 +152,6 @@ PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
     Q_ASSERT(myVoices->buttons().length() == Staff::NUM_VOICES);
     ui->voice1Button->setChecked(true);
 
-    ui->speedSpinner->setMinimum(50);
-    ui->speedSpinner->setMaximum(125);
-    ui->speedSpinner->setSuffix(QStringLiteral("%"));
-    ui->speedSpinner->setValue(100);
-
     ui->rewindToStartButton->setIcon(
         style()->standardIcon(QStyle::SP_MediaSkipBackward));
     connect(&rewind_command, &QAction::changed, [&]() {
@@ -196,8 +192,6 @@ PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
     });
 
     connect(myVoices, &QButtonGroup::idClicked, this, &PlaybackWidget::activeVoiceChanged);
-    connect(ui->speedSpinner, qOverload<int>(&QSpinBox::valueChanged), this,
-            &PlaybackWidget::playbackSpeedChanged);
     connect(ui->filterComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [&](int index)
             {
@@ -217,6 +211,7 @@ PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
     connectButtonToAction(ui->stopButton, &stop_command);
 
     setupZoomComboBox(initial_zoom);
+    setupSpeedComboBox(100);
 }
 
 PlaybackWidget::~PlaybackWidget()
@@ -266,7 +261,7 @@ void PlaybackWidget::reset(const Document &doc)
 
 int PlaybackWidget::getPlaybackSpeed() const
 {
-    return ui->speedSpinner->value();
+    return myPlaybackSpeed;
 }
 
 void PlaybackWidget::setPlaybackMode(bool isPlaying)
@@ -316,5 +311,42 @@ PlaybackWidget::setupZoomComboBox(double initial_zoom)
                                ViewOptions::MIN_ZOOM, ViewOptions::MAX_ZOOM);
                 emit zoomChanged(percentage);
             });
+}
+
+void
+PlaybackWidget::setupSpeedComboBox(int initial_speed)
+{
+    for (int speed : SPEED_LEVELS)
+        ui->speedComboBox->addItem(percentToString(speed));
+
+    myPlaybackSpeed = initial_speed;
+    ui->speedComboBox->setCurrentText(percentToString(initial_speed));
+
+    ui->speedComboBox->setStyleSheet(
+        QStringLiteral("QComboBox[acceptableInput=false] { color: red; }"));
+
+    auto validator = new PercentageValidator(
+        MIN_SPEED, MAX_SPEED, [this]() { return myPlaybackSpeed; }, ui->speedComboBox);
+    ui->speedComboBox->setValidator(validator);
+    // Without this, typing "10" would autocomplete to the "100%" preset.
+    ui->speedComboBox->setCompleter(nullptr);
+
+    // Unlike zoom, the speed reaches live playback, so it only applies on commit.
+    connect(ui->speedComboBox, &QComboBox::currentTextChanged, this, [this]() {
+        ui->speedComboBox->style()->unpolish(ui->speedComboBox);
+        ui->speedComboBox->style()->polish(ui->speedComboBox);
+    });
+
+    auto commit = [this, validator](const QString &text) {
+        const std::optional<int> speed = parseWholePercent(text, validator->locale());
+        if (!speed || *speed == myPlaybackSpeed)
+            return;
+
+        myPlaybackSpeed = *speed;
+        emit playbackSpeedChanged(myPlaybackSpeed);
+    };
+    connect(ui->speedComboBox, &QComboBox::textActivated, this, commit);
+    connect(ui->speedComboBox->lineEdit(), &QLineEdit::editingFinished, this,
+            [this, commit]() { commit(ui->speedComboBox->currentText()); });
 }
 
