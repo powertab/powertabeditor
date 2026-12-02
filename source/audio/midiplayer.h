@@ -160,7 +160,9 @@ public slots:
     void init();
     /// `request` has already been claimed by the caller; its completion is
     /// acknowledged, and device cleanup performed, from this call's own
-    /// exit path (on the MIDI thread) regardless of how it ends.
+    /// exit path (on the MIDI thread) regardless of how it ends. A request
+    /// already canceled by the time this runs exits immediately, before
+    /// touching the score or device, and still acknowledges completion.
     void playScore(const ConstScoreLocation &start_score_location,
                    const MidiPlaybackSettings &initial_settings,
                    const std::shared_ptr<PlaybackRequest> &request);

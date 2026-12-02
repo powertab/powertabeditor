@@ -20,6 +20,7 @@
 #include <app/settingsmanager.h>
 #include <audio/midiplayer.h>
 #include <audio/settings.h>
+#include <memory>
 #include <score/playerchange.h>
 #include <score/score.h>
 #include <score/scorelocation.h>
@@ -117,4 +118,37 @@ TEST_CASE("Audio/MidiPlayer/StopPlaybackWithoutDeviceDoesNotCrash")
     // Not playing; stopPlayback() should still be safe to call with no
     // device.
     player.stopPlayback();
+}
+
+TEST_CASE("Audio/MidiPlayer/PlayScoreSkipsAlreadyCanceledRequest")
+{
+    SettingsManager settings_manager;
+    MidiPlayer player(settings_manager);
+    forceNullDevice(settings_manager, player);
+
+    Score score;
+    addOneNote(score);
+    const ConstScoreLocation location(score);
+    MidiPlaybackSettings playback_settings(100, score);
+
+    // Simulate Stop arriving after the MIDI worker claimed this request but
+    // before it actually reached playScore() (e.g. still behind a backlog
+    // of queued calls) - requestCancellation() is the only signal visible
+    // across that gap, since myIsPlaying doesn't exist for this request
+    // until playScore() itself sets it.
+    auto request = std::make_shared<PlaybackRequest>(location);
+    REQUIRE(request->claim());
+    request->requestCancellation();
+
+    bool finished = false;
+    QObject::connect(&player, &MidiPlayer::playbackFinished,
+                      [&]() { finished = true; });
+
+    player.playScore(location, playback_settings, request);
+
+    // A request canceled before playScore() ever ran must not actually
+    // play - it has to exit before touching the event loop, acknowledging
+    // completion the same way every other claimed exit path does.
+    REQUIRE_FALSE(finished);
+    REQUIRE(request->isCompletionAcknowledged());
 }

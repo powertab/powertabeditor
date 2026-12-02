@@ -392,6 +392,38 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
                       const MidiPlaybackSettings &initial_settings,
                       const std::shared_ptr<PlaybackRequest> &request)
 {
+    // Stop can cancel this request before the worker ever reaches this
+    // call (it was already claimed, but the worker hadn't started running
+    // it yet) - requestCancellation() is the only signal visible across
+    // that gap, since myIsPlaying doesn't exist for this request until it's
+    // set below. Exit without touching the score or device if so.
+    if (request && request->isCancellationRequested())
+    {
+        request->acknowledgeCompletion();
+        return;
+    }
+
+    // Keep myIsPlaying set for the whole session, starting before score
+    // setup (loading the MIDI file, merging events) rather than after it,
+    // so a Stop that arrives while that setup is still running is reliably
+    // seen by stopPlayback()'s wait instead of racing it.
+    mySeekRequested = false;
+    myIsPlaying = true;
+    Util::ScopeExit on_exit([&]()
+    {
+        myIsPlaying = false;
+
+        // Device cleanup runs here, on the MIDI thread, rather than being
+        // left to the UI thread after a blocking wait - that's what let
+        // stopPlayback() race updateDeviceSettings()'s unsynchronized
+        // myDevice reassignment.
+        if (myDevice)
+            myDevice->stopAllNotes();
+
+        if (request)
+            request->acknowledgeCompletion();
+    });
+
     myStartLocation.emplace(start_score_location);
     const Score &score = start_score_location.getScore();
 
@@ -410,25 +442,6 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
 
     SystemLocation start_location(myStartLocation->getSystemIndex(),
                                   myStartLocation->getPositionIndex());
-
-    // Keep myIsPlaying set for the whole session so that stopPlayback() can't
-    // miss the window in between seeks.
-    mySeekRequested = false;
-    myIsPlaying = true;
-    Util::ScopeExit on_exit([&]()
-    {
-        myIsPlaying = false;
-
-        // Device cleanup runs here, on the MIDI thread, rather than being
-        // left to the UI thread after a blocking wait - that's what let
-        // stopPlayback() race updateDeviceSettings()'s unsynchronized
-        // myDevice reassignment.
-        if (myDevice)
-            myDevice->stopAllNotes();
-
-        if (request)
-            request->acknowledgeCompletion();
-    });
 
     // Restart the event loop whenever a seek is requested.
     bool allow_count_in = true;
