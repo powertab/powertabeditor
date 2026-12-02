@@ -18,13 +18,16 @@
 #include <doctest/doctest.h>
 
 #include <app/settingsmanager.h>
+#include <atomic>
 #include <audio/midiplayer.h>
 #include <audio/settings.h>
+#include <chrono>
 #include <memory>
 #include <score/playerchange.h>
 #include <score/score.h>
 #include <score/scorelocation.h>
 #include <score/system.h>
+#include <thread>
 
 namespace
 {
@@ -58,6 +61,76 @@ addOneNote(Score &score)
 
     score.insertSystem(system);
 }
+
+/// Adds `count` playable notes in sequence to an otherwise-empty score, so
+/// a playback run covers several real sleep_for() intervals instead of
+/// finishing instantly - needed for the stress tests below, which race a
+/// background thread against a playback run in progress.
+void
+addNotes(Score &score, int count)
+{
+    Player player;
+    score.insertPlayer(player);
+
+    Instrument instrument;
+    score.insertInstrument(instrument);
+
+    System system;
+    Staff staff;
+    Voice &voice = staff.getVoices().front();
+
+    for (int i = 0; i < count; ++i)
+    {
+        Position pos(i);
+        pos.insertNote(Note(0, 0));
+        voice.insertPosition(pos);
+    }
+
+    system.insertStaff(staff);
+
+    PlayerChange change;
+    change.insertActivePlayer(0, ActivePlayer(0, 0));
+    system.insertPlayerChange(change);
+
+    score.insertSystem(system);
+}
+
+/// Repeatedly flips Settings::MetronomeEnabled on a background thread,
+/// via the same settings-changed notification real UI toggling uses,
+/// until destroyed - for racing a toggle against an in-progress playback
+/// run without needing a QMainWindow or real MIDI hardware.
+class MetronomeToggler
+{
+public:
+    explicit MetronomeToggler(SettingsManager &settings_manager)
+        : myThread(
+              [&settings_manager, this]()
+              {
+                  bool enabled = false;
+                  while (!myStop)
+                  {
+                      enabled = !enabled;
+                      {
+                          auto settings = settings_manager.getWriteHandle();
+                          settings->set(Settings::MetronomeEnabled, enabled);
+                      }
+                      std::this_thread::sleep_for(
+                          std::chrono::microseconds(500));
+                  }
+              })
+    {
+    }
+
+    ~MetronomeToggler()
+    {
+        myStop = true;
+        myThread.join();
+    }
+
+private:
+    std::atomic<bool> myStop{false};
+    std::thread myThread;
+};
 
 /// Sets up a MidiPlayer whose device initialization is forced to fail
 /// (an API name matching no compiled RtMidi API), so myDevice stays null.
@@ -151,4 +224,61 @@ TEST_CASE("Audio/MidiPlayer/PlayScoreSkipsAlreadyCanceledRequest")
     // completion the same way every other claimed exit path does.
     REQUIRE_FALSE(finished);
     REQUIRE(request->isCompletionAcknowledged());
+}
+
+TEST_CASE("Audio/MidiPlayer/RapidMetronomeToggleDuringPlaybackDoesNotCrash")
+{
+    // AC-1.2: rapid metronome toggling during playback must not crash or
+    // corrupt playback state. No real output device or UI is needed - this
+    // races a real background thread's settings-changed notifications
+    // (the same path the mixer UI uses) against playEvents()'s
+    // myMetronomeEnabled read, with playback sped way up so the ten runs
+    // stay fast while still covering many real sleep_for() intervals.
+    SettingsManager settings_manager;
+    MidiPlayer player(settings_manager);
+    forceNullDevice(settings_manager, player);
+
+    Score score;
+    addNotes(score, 12);
+    const ConstScoreLocation location(score);
+    MidiPlaybackSettings playback_settings(2000, score);
+
+    for (int run = 0; run < 10; ++run)
+    {
+        MetronomeToggler toggler(settings_manager);
+
+        // Must not crash regardless of how the toggles land.
+        player.playScore(location, playback_settings, nullptr);
+    }
+}
+
+TEST_CASE("Audio/MidiPlayer/RepeatedEndOfScorePlaybackFinishesExactlyOnce")
+{
+    // AC-1.3: repeating the maintainer's end-of-score sequence, with the
+    // metronome being toggled rapidly around natural completion each time,
+    // must not crash and must report completion exactly once per run.
+    SettingsManager settings_manager;
+    MidiPlayer player(settings_manager);
+    forceNullDevice(settings_manager, player);
+
+    Score score;
+    addNotes(score, 6);
+    const ConstScoreLocation location(score);
+    MidiPlaybackSettings playback_settings(2000, score);
+
+    for (int run = 0; run < 10; ++run)
+    {
+        int finished_count = 0;
+        auto connection = QObject::connect(
+            &player, &MidiPlayer::playbackFinished,
+            [&]() { ++finished_count; });
+
+        {
+            MetronomeToggler toggler(settings_manager);
+            player.playScore(location, playback_settings, nullptr);
+        }
+
+        REQUIRE(finished_count == 1);
+        QObject::disconnect(connection);
+    }
 }
