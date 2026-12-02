@@ -56,6 +56,30 @@ PlaybackRequest::cancelIfPending()
     return myState.compare_exchange_strong(expected, State::Canceled);
 }
 
+void
+PlaybackRequest::requestCancellation()
+{
+    myCancellationRequested = true;
+}
+
+bool
+PlaybackRequest::isCancellationRequested() const
+{
+    return myCancellationRequested;
+}
+
+void
+PlaybackRequest::acknowledgeCompletion()
+{
+    myCompletionAcknowledged = true;
+}
+
+bool
+PlaybackRequest::isCompletionAcknowledged() const
+{
+    return myCompletionAcknowledged;
+}
+
 MidiPlayer::MidiPlayer(SettingsManager &settings_manager)
     : mySettingsManager(settings_manager)
 {
@@ -365,7 +389,8 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
 
 void
 MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
-                      const MidiPlaybackSettings &initial_settings)
+                      const MidiPlaybackSettings &initial_settings,
+                      const std::shared_ptr<PlaybackRequest> &request)
 {
     myStartLocation.emplace(start_score_location);
     const Score &score = start_score_location.getScore();
@@ -390,7 +415,20 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
     // miss the window in between seeks.
     mySeekRequested = false;
     myIsPlaying = true;
-    Util::ScopeExit on_exit([&]() { myIsPlaying = false; });
+    Util::ScopeExit on_exit([&]()
+    {
+        myIsPlaying = false;
+
+        // Device cleanup runs here, on the MIDI thread, rather than being
+        // left to the UI thread after a blocking wait - that's what let
+        // stopPlayback() race updateDeviceSettings()'s unsynchronized
+        // myDevice reassignment.
+        if (myDevice)
+            myDevice->stopAllNotes();
+
+        if (request)
+            request->acknowledgeCompletion();
+    });
 
     // Restart the event loop whenever a seek is requested.
     bool allow_count_in = true;
@@ -522,21 +560,28 @@ MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
     }
 }
 
-void MidiPlayer::stopPlayback()
+void MidiPlayer::stopPlayback(const std::shared_ptr<PlaybackRequest> &request)
 {
     // Discard any pending seek so it can't restart the loop.
     mySeekRequested = false;
 
+    // Make cancellation visible to the worker directly, in case it's
+    // currently occupied in score setup or the count-in, before playEvents()
+    // ever gets to check myIsPlaying.
+    if (request)
+        request->requestCancellation();
+
     if (myIsPlaying)
     {
         myIsPlaying = false;
-        // Wait for playback to actually finish.
+        // Wait for playback to actually finish - this also guarantees any
+        // already-queued updateDeviceSettings() calls, and this request's
+        // own device cleanup (playScore()'s exit path), have completed
+        // before this call returns, since Qt processes queued calls on
+        // this thread strictly in order.
         QMetaObject::invokeMethod(
             this, []() { /* Do nothing */ }, Qt::BlockingQueuedConnection);
     }
-
-    if (myDevice)
-        myDevice->stopAllNotes();
 }
 
 void

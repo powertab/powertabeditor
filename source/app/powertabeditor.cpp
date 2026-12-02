@@ -617,12 +617,11 @@ PowerTabEditor::createMidiThread()
             [this](const QString &msg)
             { QMessageBox::critical(this, tr("Midi Error"), msg); });
 
-    connect(myMidiPlayer, &MidiPlayer::playbackSystemChanged, this,
-            &PowerTabEditor::moveCaretToSystem);
-    connect(myMidiPlayer, &MidiPlayer::playbackPositionChanged, this,
-            &PowerTabEditor::moveCaretToPosition);
-    connect(myMidiPlayer, &MidiPlayer::playbackFinished, this,
-            [this]() { startStopPlayback(); });
+    // playbackSystemChanged/playbackPositionChanged/playbackFinished are
+    // connected per-request in startStopPlayback(), not here, so a
+    // notification delayed past the end of the request it belongs to can
+    // be told apart from one belonging to whatever request is current by
+    // the time it's actually delivered.
 
     // Start the thread and setup the MIDI device in the background.
     myMidiThread->start();
@@ -666,13 +665,50 @@ void PowerTabEditor::startStopPlayback(bool from_measure_start)
 
         myCurrentPlaybackRequest = std::make_shared<PlaybackRequest>(location);
 
+        // Re-make these connections for this request only: each lambda
+        // captures the request it was made for, and only acts once the
+        // notification actually arrives if that request is still the
+        // current one - filtering out anything delayed past the point
+        // where a newer request (or none) has taken its place.
+        disconnect(myPlaybackSystemChangedConnection);
+        disconnect(myPlaybackPositionChangedConnection);
+        disconnect(myPlaybackFinishedConnection);
+
+        myPlaybackSystemChangedConnection = connect(
+            myMidiPlayer, &MidiPlayer::playbackSystemChanged, this,
+            [=, this, request = myCurrentPlaybackRequest](int system)
+            {
+                if (request == myCurrentPlaybackRequest &&
+                    getCaret().isInPlaybackMode())
+                {
+                    moveCaretToSystem(system);
+                }
+            });
+        myPlaybackPositionChangedConnection = connect(
+            myMidiPlayer, &MidiPlayer::playbackPositionChanged, this,
+            [=, this, request = myCurrentPlaybackRequest](int position)
+            {
+                if (request == myCurrentPlaybackRequest &&
+                    getCaret().isInPlaybackMode())
+                {
+                    moveCaretToPosition(position);
+                }
+            });
+        myPlaybackFinishedConnection = connect(
+            myMidiPlayer, &MidiPlayer::playbackFinished, this,
+            [=, this, request = myCurrentPlaybackRequest]()
+            {
+                if (request == myCurrentPlaybackRequest)
+                    startStopPlayback();
+            });
+
         QMetaObject::invokeMethod(
             myMidiPlayer,
             [=, this, request = myCurrentPlaybackRequest]()
             {
                 if (!request->claim())
                     return;
-                myMidiPlayer->playScore(location, initial_settings);
+                myMidiPlayer->playScore(location, initial_settings, request);
             },
             Qt::QueuedConnection);
     }
@@ -681,12 +717,15 @@ void PowerTabEditor::startStopPlayback(bool from_measure_start)
         // If the request hasn't been claimed by the MIDI worker yet,
         // cancel it directly and finish immediately rather than waiting
         // on a worker that may still be behind a backlog of queued calls.
-        // Once claimed, fall back to the existing stop handling.
+        // Once claimed, fall back to the existing stop handling, which
+        // signals cancellation and waits for the worker's own cleanup.
         if (!myCurrentPlaybackRequest ||
             !myCurrentPlaybackRequest->cancelIfPending())
         {
-            myMidiPlayer->stopPlayback();
+            myMidiPlayer->stopPlayback(myCurrentPlaybackRequest);
         }
+
+        myCurrentPlaybackRequest = nullptr;
 
         myPlayPauseCommand->setText(tr("Play"));
         getCaret().setIsInPlaybackMode(false);

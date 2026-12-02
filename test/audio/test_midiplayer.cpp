@@ -89,7 +89,7 @@ TEST_CASE("Audio/MidiPlayer/PlayScoreWithoutDeviceDoesNotCrash")
     MidiPlaybackSettings playback_settings(100, score);
 
     // Must not crash, and must not throw, with no output device.
-    player.playScore(location, playback_settings);
+    player.playScore(location, playback_settings, nullptr);
 }
 
 TEST_CASE("Audio/MidiPlayer/PlaySingleNoteWithoutDeviceDoesNotCrash")

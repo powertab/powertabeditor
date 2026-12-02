@@ -21,6 +21,7 @@
 #include <array>
 #include <atomic>
 #include <boost/signals2/connection.hpp>
+#include <memory>
 #include <midi/midievent.h>
 #include <midi/midifile.h>
 #include <mutex>
@@ -78,6 +79,19 @@ public:
     /// active-cancellation path instead.
     bool cancelIfPending();
 
+    /// Called by Stop/Pause/Rewind once this request has been claimed.
+    /// Makes cancellation visible to the MIDI worker directly, without
+    /// going through the Qt event loop - playEvents() doesn't process it
+    /// while running.
+    void requestCancellation();
+    bool isCancellationRequested() const;
+
+    /// Called by the worker on every claimed exit path (canceled, finished
+    /// naturally, or a failed device initialization), once its last use of
+    /// the score and device cleanup are complete.
+    void acknowledgeCompletion();
+    bool isCompletionAcknowledged() const;
+
     /// The location captured by the UI thread when this request was
     /// registered. Used to restore the caret on Stop without reading back
     /// MidiPlayer's own start location, which may be unset or stale if
@@ -97,6 +111,8 @@ private:
 
     ConstScoreLocation myStartLocation;
     std::atomic<State> myState;
+    std::atomic<bool> myCancellationRequested{false};
+    std::atomic<bool> myCompletionAcknowledged{false};
 };
 
 class MidiPlayer : public QObject
@@ -113,7 +129,12 @@ public:
         return *myStartLocation;
     }
 
-    void stopPlayback();
+    /// Stops playback. If `request` is given, it has already been claimed
+    /// by the MIDI worker (an unclaimed request is canceled directly by
+    /// the caller instead - see PlaybackRequest::cancelIfPending()) and
+    /// its cancellation is signaled so the worker's own exit path (not
+    /// this call, nor the UI thread) performs device cleanup.
+    void stopPlayback(const std::shared_ptr<PlaybackRequest> &request = nullptr);
 
     /// Jumps playback to the given location without interrupting the playback
     /// session. Has no effect if playback isn't running.
@@ -137,8 +158,12 @@ public:
 
 public slots:
     void init();
+    /// `request` has already been claimed by the caller; its completion is
+    /// acknowledged, and device cleanup performed, from this call's own
+    /// exit path (on the MIDI thread) regardless of how it ends.
     void playScore(const ConstScoreLocation &start_score_location,
-                   const MidiPlaybackSettings &initial_settings);
+                   const MidiPlaybackSettings &initial_settings,
+                   const std::shared_ptr<PlaybackRequest> &request);
     void playSingleNote(MidiFile &midi_data,
                         const ConstScoreLocation &start_location,
                         const MidiPlaybackSettings &initial_settings);

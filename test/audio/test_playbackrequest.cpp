@@ -18,6 +18,7 @@
 #include <doctest/doctest.h>
 
 #include <audio/midiplayer.h>
+#include <memory>
 #include <score/score.h>
 
 // These tests exercise PlaybackRequest directly - the small, testable type
@@ -104,4 +105,71 @@ TEST_CASE("Audio/PlaybackRequest/IndependentRequestsDoNotShareState")
 
     REQUIRE(first.getStartLocation().getSystemIndex() == 0);
     REQUIRE(second.getStartLocation().getSystemIndex() == 1);
+}
+
+// TASK-004: a claimed request's cancellation and completion signal, and the
+// request-identity check that filters a stale notification after a newer
+// request has superseded it. Real cross-thread/event-loop timing (claimed
+// cancellation while playEvents() is mid-loop, cleanup running on the MIDI
+// thread, document-release blocking on it) has no automated-test precedent
+// in this codebase and is covered by the plan's manual/instrumented checks
+// instead (technical-spec.md Phase 1 manual checklist).
+
+TEST_CASE("Audio/PlaybackRequest/RequestCancellationIsObservable")
+{
+    Score score;
+    score.insertSystem(System());
+    PlaybackRequest request(ConstScoreLocation(score, 0));
+
+    REQUIRE(request.claim());
+    REQUIRE_FALSE(request.isCancellationRequested());
+
+    // Stop, once the worker has already claimed the request, signals
+    // cancellation directly rather than through a queued call.
+    request.requestCancellation();
+    REQUIRE(request.isCancellationRequested());
+}
+
+TEST_CASE("Audio/PlaybackRequest/AcknowledgeCompletionIsObservable")
+{
+    Score score;
+    score.insertSystem(System());
+    PlaybackRequest request(ConstScoreLocation(score, 0));
+
+    REQUIRE(request.claim());
+    REQUIRE_FALSE(request.isCompletionAcknowledged());
+
+    // Every claimed exit path (canceled, finished naturally, or a failed
+    // device initialization) publishes this once it's done using the
+    // score/device, so the UI thread can wait on the right thing.
+    request.acknowledgeCompletion();
+    REQUIRE(request.isCompletionAcknowledged());
+}
+
+TEST_CASE("Audio/PlaybackRequest/StaleRequestIdentityCheckFiltersSupersededRequest")
+{
+    // Mirrors the guard PowerTabEditor's per-request signal connections
+    // use: a delayed notification captures the request it belongs to, and
+    // is only acted on if that request is still the current one.
+    Score score;
+    score.insertSystem(System());
+    score.insertSystem(System());
+
+    auto first = std::make_shared<PlaybackRequest>(ConstScoreLocation(score, 0));
+    std::shared_ptr<PlaybackRequest> current_request = first;
+    REQUIRE(first->claim());
+
+    // A newer request supersedes it (e.g. Stop then Rewind, synchronously,
+    // before the UI thread returns to its event loop and delivers a
+    // trailing notification from the first request).
+    auto second = std::make_shared<PlaybackRequest>(ConstScoreLocation(score, 1));
+    current_request = second;
+
+    auto is_stale = [&](const std::shared_ptr<PlaybackRequest> &notification_request)
+    {
+        return notification_request != current_request;
+    };
+
+    REQUIRE(is_stale(first));
+    REQUIRE_FALSE(is_stale(second));
 }
