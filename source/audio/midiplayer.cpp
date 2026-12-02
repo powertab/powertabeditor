@@ -232,7 +232,8 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
                     // Use MidiOutputDevice::setVolume() so that the volume is
                     // updated when the channel's max volume changes (see
                     // below).
-                    myDevice->setVolume(event.getChannel(), event.getVolume());
+                    if (myDevice)
+                        myDevice->setVolume(event.getChannel(), event.getVolume());
                 }
                 else if (event.isPitchWheel())
                 {
@@ -243,14 +244,21 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
                     initial_pitch_wheel[event.getChannel()] = event.getPitchWheelValue();
                 }
                 else if (!event.isNoteOnOff() && !event.isTempoChange())
-                    myDevice->sendMessage(event.getData());
+                {
+                    if (myDevice)
+                        myDevice->sendMessage(event.getData());
+                }
 
                 continue;
             }
             else
             {
-                for (int i = 0, n = int(initial_pitch_wheel.size()); i < n; ++i)
-                    myDevice->setPitchBend(i, initial_pitch_wheel[i]);
+                if (myDevice)
+                {
+                    for (int i = 0, n = int(initial_pitch_wheel.size()); i < n;
+                         ++i)
+                        myDevice->setPitchBend(i, initial_pitch_wheel[i]);
+                }
 
                 if (allow_count_in)
                     performCountIn(*score, event.getLocation(), beat_duration);
@@ -291,10 +299,11 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
             !event.isTrackEnd() &&
             !event.isVolumeChange())
         {
-            myDevice->sendMessage(event.getData());
+            if (myDevice)
+                myDevice->sendMessage(event.getData());
         }
 
-        if (!event.isMetaMessage())
+        if (!event.isMetaMessage() && myDevice)
         {
             const int channel = event.getChannel();
             myDevice->setChannelMaxVolume(channel, myChannelMaxVolumes[channel]);
@@ -387,7 +396,8 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
 
         // Silence anything that was sounding at the old location, and don't
         // repeat the count-in when jumping around mid-playback.
-        myDevice->stopAllNotes();
+        if (myDevice)
+            myDevice->stopAllNotes();
         allow_count_in = false;
     }
 }
@@ -435,7 +445,8 @@ MidiPlayer::playSingleNote(MidiFile &file, const ConstScoreLocation &location,
 
     playEvents(events, file.getTicksPerBeat(), start_location,
                initial_settings, /* allow_count_in */ false, nullptr);
-    myDevice->stopAllNotes();
+    if (myDevice)
+        myDevice->stopAllNotes();
 }
 
 void
@@ -473,17 +484,22 @@ MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
         100.0 / myPlaybackSpeed));
 
     // Play the count-in.
-    myDevice->setChannelMaxVolume(METRONOME_CHANNEL,
-                               Midi::MAX_MIDI_CHANNEL_VOLUME);
+    if (myDevice)
+    {
+        myDevice->setChannelMaxVolume(METRONOME_CHANNEL,
+                                      Midi::MAX_MIDI_CHANNEL_VOLUME);
+    }
 
     for (int i = 0; i < time_sig.getNumPulses(); ++i)
     {
         if (!myIsPlaying)
             return;
 
-        myDevice->playNote(METRONOME_CHANNEL, preset, velocity);
+        if (myDevice)
+            myDevice->playNote(METRONOME_CHANNEL, preset, velocity);
         std::this_thread::sleep_for(tick_duration);
-        myDevice->stopNote(METRONOME_CHANNEL, preset);
+        if (myDevice)
+            myDevice->stopNote(METRONOME_CHANNEL, preset);
     }
 }
 
@@ -500,7 +516,8 @@ void MidiPlayer::stopPlayback()
             this, []() { /* Do nothing */ }, Qt::BlockingQueuedConnection);
     }
 
-    myDevice->stopAllNotes();
+    if (myDevice)
+        myDevice->stopAllNotes();
 }
 
 void
