@@ -91,6 +91,7 @@ public:
     /// the score and device cleanup are complete.
     void acknowledgeCompletion();
     bool isCompletionAcknowledged() const;
+    void waitForCompletion() const;
 
     /// The location captured by the UI thread when this request was
     /// registered. Used to restore the caret on Stop without reading back
@@ -129,11 +130,10 @@ public:
         return *myStartLocation;
     }
 
-    /// Stops playback. If `request` is given, it has already been claimed
-    /// by the MIDI worker (an unclaimed request is canceled directly by
-    /// the caller instead - see PlaybackRequest::cancelIfPending()) and
-    /// its cancellation is signaled so the worker's own exit path (not
-    /// this call, nor the UI thread) performs device cleanup.
+    /// Stops playback from outside the MIDI thread. A supplied request must
+    /// already have been claimed by the worker. Waits until that request has
+    /// released the score and finished device cleanup. The caller cancels
+    /// pending requests separately via PlaybackRequest::cancelIfPending().
     void stopPlayback(const std::shared_ptr<PlaybackRequest> &request = nullptr);
 
     /// Jumps playback to the given location without interrupting the playback
@@ -208,14 +208,15 @@ private:
 
     void setPlaybackSettings(const MidiPlaybackSettings &settings);
 
-    void performCountIn(const Score &score,
-                        const SystemLocation &location,
-                        Midi::Tempo beat_duration);
+    bool isPlaybackStopped(const PlaybackRequest *request) const;
+    void performCountIn(const Score &score, const SystemLocation &location,
+                        Midi::Tempo beat_duration,
+                        const PlaybackRequest *request);
     PlaybackResult playEvents(const MidiEventList &events, int ticks_per_beat,
                               const SystemLocation &start_location,
                               const MidiPlaybackSettings &initial_settings,
-                              bool allow_count_in = false,
-                              const Score *score = nullptr);
+                              bool allow_count_in, const Score *score,
+                              const PlaybackRequest *request);
 
     const SettingsManager &mySettingsManager;
     boost::signals2::scoped_connection mySettingsListener;

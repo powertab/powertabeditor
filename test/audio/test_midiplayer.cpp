@@ -22,7 +22,10 @@
 #include <audio/midiplayer.h>
 #include <audio/settings.h>
 #include <chrono>
+#include <future>
 #include <memory>
+#include <QSemaphore>
+#include <QThread>
 #include <score/playerchange.h>
 #include <score/score.h>
 #include <score/scorelocation.h>
@@ -224,6 +227,84 @@ TEST_CASE("Audio/MidiPlayer/PlayScoreSkipsAlreadyCanceledRequest")
     // completion the same way every other claimed exit path does.
     REQUIRE_FALSE(finished);
     REQUIRE(request->isCompletionAcknowledged());
+}
+
+TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup")
+{
+    SettingsManager settings_manager;
+    {
+        auto settings = settings_manager.getWriteHandle();
+        settings->set(Settings::MidiApiName, std::string("no-such-api"));
+    }
+
+    Score score;
+    addOneNote(score);
+    const ConstScoreLocation location(score);
+    const MidiPlaybackSettings playback_settings(2000, score);
+    auto request = std::make_shared<PlaybackRequest>(location);
+
+    QThread midi_thread;
+    auto *player = new MidiPlayer(settings_manager);
+    player->moveToThread(&midi_thread);
+    QObject::connect(&midi_thread, &QThread::finished, player,
+                     &QObject::deleteLater);
+    std::atomic<bool> naturally_finished = false;
+    QObject::connect(player, &MidiPlayer::playbackFinished,
+                     [&] { naturally_finished = true; });
+
+    QSemaphore start_setup;
+    std::promise<bool> claimed;
+    auto claim_result = claimed.get_future();
+    midi_thread.start();
+    QMetaObject::invokeMethod(player, &MidiPlayer::init,
+                              Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(
+        player,
+        [&] {
+            const bool did_claim = request->claim();
+            claimed.set_value(did_claim);
+            start_setup.acquire();
+            if (did_claim)
+                player->playScore(location, playback_settings, request);
+        },
+        Qt::QueuedConnection);
+
+    using namespace std::chrono_literals;
+    if (claim_result.wait_for(5s) != std::future_status::ready ||
+        !claim_result.get())
+    {
+        start_setup.release();
+        midi_thread.quit();
+        midi_thread.wait();
+        FAIL("MIDI worker did not claim the request");
+        return;
+    }
+
+    std::promise<bool> acknowledged_on_return;
+    auto stop_result = acknowledged_on_return.get_future();
+    std::jthread stop_thread([&] {
+        player->stopPlayback(request);
+        acknowledged_on_return.set_value(request->isCompletionAcknowledged());
+    });
+
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!request->isCancellationRequested() &&
+           std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(1ms);
+
+    const bool canceled_while_held = request->isCancellationRequested();
+    const bool returned_while_held =
+        stop_result.wait_for(250ms) == std::future_status::ready;
+    start_setup.release();
+    stop_thread.join();
+    QMetaObject::invokeMethod(player, [] {}, Qt::BlockingQueuedConnection);
+    midi_thread.quit();
+    midi_thread.wait();
+
+    CHECK(canceled_while_held);
+    CHECK_FALSE(returned_while_held);
+    CHECK(stop_result.get());
+    CHECK_FALSE(naturally_finished.load());
 }
 
 TEST_CASE("Audio/MidiPlayer/RapidMetronomeToggleDuringPlaybackDoesNotCrash")

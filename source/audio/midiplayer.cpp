@@ -72,12 +72,19 @@ void
 PlaybackRequest::acknowledgeCompletion()
 {
     myCompletionAcknowledged = true;
+    myCompletionAcknowledged.notify_all();
 }
 
 bool
 PlaybackRequest::isCompletionAcknowledged() const
 {
     return myCompletionAcknowledged;
+}
+
+void
+PlaybackRequest::waitForCompletion() const
+{
+    myCompletionAcknowledged.wait(false);
 }
 
 MidiPlayer::MidiPlayer(SettingsManager &settings_manager)
@@ -234,11 +241,18 @@ mergeMidiEvents(MidiFile &file)
     return events;
 }
 
+bool
+MidiPlayer::isPlaybackStopped(const PlaybackRequest *request) const
+{
+    return !myIsPlaying || (request && request->isCancellationRequested());
+}
+
 MidiPlayer::PlaybackResult
 MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
-                       const SystemLocation &start_location,
-                       const MidiPlaybackSettings &initial_settings,
-                       bool allow_count_in, const Score *score)
+                      const SystemLocation &start_location,
+                      const MidiPlaybackSettings &initial_settings,
+                      bool allow_count_in, const Score *score,
+                      const PlaybackRequest *request)
 {
     setPlaybackSettings(initial_settings);
 
@@ -252,7 +266,7 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
 
     for (const MidiEvent &event : events)
     {
-        if (!myIsPlaying)
+        if (isPlaybackStopped(request))
             return PlaybackResult::Stopped;
 
         // A seek was requested, so restart the loop from the new location.
@@ -304,7 +318,12 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
                 }
 
                 if (allow_count_in)
-                    performCountIn(*score, event.getLocation(), beat_duration);
+                {
+                    performCountIn(*score, event.getLocation(), beat_duration,
+                                   request);
+                    if (isPlaybackStopped(request))
+                        return PlaybackResult::Stopped;
+                }
 
                 started = true;
             }
@@ -330,6 +349,9 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
 
         if (sleep_duration.count() != 0)
             std::this_thread::sleep_for(sleep_duration);
+
+        if (isPlaybackStopped(request))
+            return PlaybackResult::Stopped;
 
         // Don't play metronome events if the metronome is disabled.
         // Tempo change events also don't need to be sent since they are
@@ -384,7 +406,8 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
         clock_drift += actual_duration - sleep_duration;
     }
 
-    return PlaybackResult::Finished;
+    return isPlaybackStopped(request) ? PlaybackResult::Stopped
+                                      : PlaybackResult::Finished;
 }
 
 void
@@ -392,37 +415,24 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
                       const MidiPlaybackSettings &initial_settings,
                       const std::shared_ptr<PlaybackRequest> &request)
 {
-    // Stop can cancel this request before the worker ever reaches this
-    // call (it was already claimed, but the worker hadn't started running
-    // it yet) - requestCancellation() is the only signal visible across
-    // that gap, since myIsPlaying doesn't exist for this request until it's
-    // set below. Exit without touching the score or device if so.
-    if (request && request->isCancellationRequested())
-    {
-        request->acknowledgeCompletion();
-        return;
-    }
-
-    // Keep myIsPlaying set for the whole session, starting before score
-    // setup (loading the MIDI file, merging events) rather than after it,
-    // so a Stop that arrives while that setup is still running is reliably
-    // seen by stopPlayback()'s wait instead of racing it.
-    mySeekRequested = false;
-    myIsPlaying = true;
-    Util::ScopeExit on_exit([&]()
-    {
-        myIsPlaying = false;
-
-        // Device cleanup runs here, on the MIDI thread, rather than being
-        // left to the UI thread after a blocking wait - that's what let
-        // stopPlayback() race updateDeviceSettings()'s unsynchronized
-        // myDevice reassignment.
-        if (myDevice)
-            myDevice->stopAllNotes();
-
+    // Acknowledge only after the worker has released the score and cleaned up.
+    Util::ScopeExit acknowledge([&] {
         if (request)
             request->acknowledgeCompletion();
     });
+    if (request && request->isCancellationRequested())
+        return;
+
+    mySeekRequested = false;
+    myIsPlaying = true;
+    Util::ScopeExit stop_notes([&] {
+        myIsPlaying = false;
+        if (myDevice)
+            myDevice->stopAllNotes();
+    });
+
+    if (isPlaybackStopped(request.get()))
+        return;
 
     myStartLocation.emplace(start_score_location);
     const Score &score = start_score_location.getScore();
@@ -431,9 +441,13 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
     options.myEnableMetronome = true;
     options.myRecordPositionChanges = true;
     loadMidiSettings(mySettingsManager, options);
+    if (isPlaybackStopped(request.get()))
+        return;
 
     MidiFile file;
     file.load(score, options);
+    if (isPlaybackStopped(request.get()))
+        return;
 
     // The events can only be merged once, since doing so converts the file's
     // tracks to absolute ticks.
@@ -445,15 +459,16 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
 
     // Restart the event loop whenever a seek is requested.
     bool allow_count_in = true;
-    while (true)
+    while (!isPlaybackStopped(request.get()))
     {
         const PlaybackResult result =
             playEvents(events, ticks_per_beat, start_location,
-                       initial_settings, allow_count_in, &score);
+                       initial_settings, allow_count_in, &score, request.get());
 
         if (result != PlaybackResult::Seek)
         {
-            if (result == PlaybackResult::Finished)
+            if (result == PlaybackResult::Finished &&
+                !isPlaybackStopped(request.get()))
                 emit playbackFinished();
             break;
         }
@@ -514,14 +529,16 @@ MidiPlayer::playSingleNote(MidiFile &file, const ConstScoreLocation &location,
     Util::ScopeExit on_exit([&]() { myIsPlaying = false; });
 
     playEvents(events, file.getTicksPerBeat(), start_location,
-               initial_settings, /* allow_count_in */ false, nullptr);
+               initial_settings, /* allow_count_in */ false, nullptr,
+               nullptr);
     if (myDevice)
         myDevice->stopAllNotes();
 }
 
 void
 MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
-                           Midi::Tempo beat_duration)
+                          Midi::Tempo beat_duration,
+                          const PlaybackRequest *request)
 {
     // Load preferences.
     uint8_t velocity;
@@ -562,7 +579,7 @@ MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
 
     for (int i = 0; i < time_sig.getNumPulses(); ++i)
     {
-        if (!myIsPlaying)
+        if (isPlaybackStopped(request))
             return;
 
         if (myDevice)
@@ -578,20 +595,17 @@ void MidiPlayer::stopPlayback(const std::shared_ptr<PlaybackRequest> &request)
     // Discard any pending seek so it can't restart the loop.
     mySeekRequested = false;
 
-    // Make cancellation visible to the worker directly, in case it's
-    // currently occupied in score setup or the count-in, before playEvents()
-    // ever gets to check myIsPlaying.
     if (request)
-        request->requestCancellation();
-
-    if (myIsPlaying)
     {
-        myIsPlaying = false;
-        // Wait for playback to actually finish - this also guarantees any
-        // already-queued updateDeviceSettings() calls, and this request's
-        // own device cleanup (playScore()'s exit path), have completed
-        // before this call returns, since Qt processes queued calls on
-        // this thread strictly in order.
+        // A claimed request can still be preparing the score before its
+        // playing flag is set. Its acknowledgement is the lifetime barrier.
+        request->requestCancellation();
+        request->waitForCompletion();
+        return;
+    }
+
+    if (myIsPlaying.exchange(false))
+    {
         QMetaObject::invokeMethod(
             this, []() { /* Do nothing */ }, Qt::BlockingQueuedConnection);
     }
