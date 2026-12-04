@@ -103,7 +103,16 @@ MidiOutputDevice::stopAllNotes()
 void
 MidiOutputDevice::sendMessage(const std::vector<uint8_t> &data)
 {
-    myImpl->myMidiOut->sendMessage(&data);
+    try
+    {
+        myImpl->myMidiOut->sendMessage(&data);
+    }
+    catch (RtMidiError &e)
+    {
+        // Drop the message and let playback continue, matching
+        // sendMidiMessage()'s existing error-reporting convention.
+        e.printMessage();
+    }
 }
 
 bool MidiOutputDevice::sendMidiMessage(unsigned char a, unsigned char b,

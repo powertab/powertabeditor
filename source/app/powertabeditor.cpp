@@ -617,12 +617,11 @@ PowerTabEditor::createMidiThread()
             [this](const QString &msg)
             { QMessageBox::critical(this, tr("Midi Error"), msg); });
 
-    connect(myMidiPlayer, &MidiPlayer::playbackSystemChanged, this,
-            &PowerTabEditor::moveCaretToSystem);
-    connect(myMidiPlayer, &MidiPlayer::playbackPositionChanged, this,
-            &PowerTabEditor::moveCaretToPosition);
-    connect(myMidiPlayer, &MidiPlayer::playbackFinished, this,
-            [this]() { startStopPlayback(); });
+    // playbackSystemChanged/playbackPositionChanged/playbackFinished are
+    // connected per-request in startStopPlayback(), not here, so a
+    // notification delayed past the end of the request it belongs to can
+    // be told apart from one belonging to whatever request is current by
+    // the time it's actually delivered.
 
     // Start the thread and setup the MIDI device in the background.
     myMidiThread->start();
@@ -655,23 +654,78 @@ void PowerTabEditor::startStopPlayback(bool from_measure_start)
             myMidiPlayer, &MidiPlayer::liveChangePlaybackSpeed,
             Qt::ConnectionType(Qt::UniqueConnection | Qt::DirectConnection));
 
-        // Notify the MIDI thread to start playing.
+        // Notify the MIDI thread to start playing. Register the request
+        // before posting it so Stop can cancel it even if the MIDI worker
+        // hasn't claimed it yet (see PlaybackRequest) - the worker may
+        // still be behind a backlog of queued calls, and its playback loop
+        // doesn't process the Qt event loop once it starts.
         const ScoreLocation &location = getLocation();
         MidiPlaybackSettings initial_settings(
             myPlaybackWidget->getPlaybackSpeed(), location.getScore());
 
+        myCurrentPlaybackRequest = std::make_shared<PlaybackRequest>(location);
+
+        // Re-make these connections for this request only: each lambda
+        // captures the request it was made for, and only acts once the
+        // notification actually arrives if that request is still the
+        // current one - filtering out anything delayed past the point
+        // where a newer request (or none) has taken its place.
+        disconnect(myPlaybackSystemChangedConnection);
+        disconnect(myPlaybackPositionChangedConnection);
+        disconnect(myPlaybackFinishedConnection);
+
+        myPlaybackSystemChangedConnection = connect(
+            myMidiPlayer, &MidiPlayer::playbackSystemChanged, this,
+            [=, this, request = myCurrentPlaybackRequest](int system)
+            {
+                if (request == myCurrentPlaybackRequest &&
+                    getCaret().isInPlaybackMode())
+                {
+                    moveCaretToSystem(system);
+                }
+            });
+        myPlaybackPositionChangedConnection = connect(
+            myMidiPlayer, &MidiPlayer::playbackPositionChanged, this,
+            [=, this, request = myCurrentPlaybackRequest](int position)
+            {
+                if (request == myCurrentPlaybackRequest &&
+                    getCaret().isInPlaybackMode())
+                {
+                    moveCaretToPosition(position);
+                }
+            });
+        myPlaybackFinishedConnection = connect(
+            myMidiPlayer, &MidiPlayer::playbackFinished, this,
+            [=, this, request = myCurrentPlaybackRequest]()
+            {
+                if (request == myCurrentPlaybackRequest)
+                    startStopPlayback();
+            });
+
         QMetaObject::invokeMethod(
             myMidiPlayer,
-            [=, this]()
+            [=, this, request = myCurrentPlaybackRequest]()
             {
-                myMidiPlayer->playScore(location, initial_settings);
+                if (!request->claim())
+                    return;
+                myMidiPlayer->playScore(location, initial_settings, request);
             },
             Qt::QueuedConnection);
     }
     else
     {
-        // Ensure playback has finished.
-        myMidiPlayer->stopPlayback();
+        // If the request hasn't been claimed by the MIDI worker yet,
+        // cancel it directly and finish immediately rather than waiting
+        // on a worker that may still be behind a backlog of queued calls.
+        // Once claimed, fall back to the existing stop handling, which
+        // signals cancellation and waits for the worker's own cleanup.
+        if (!myCurrentPlaybackRequest ||
+            !myCurrentPlaybackRequest->cancelIfPending())
+        {
+            myMidiPlayer->stopPlayback(myCurrentPlaybackRequest);
+        }
+
+        myCurrentPlaybackRequest = nullptr;
 
         myPlayPauseCommand->setText(tr("Play"));
         getCaret().setIsInPlaybackMode(false);
@@ -4256,8 +4310,17 @@ void PowerTabEditor::rewindPlaybackToStart()
 void PowerTabEditor::stopPlayback()
 {
     assert(myIsPlaying);
+    assert(myCurrentPlaybackRequest);
+
+    // Use the location captured on the UI thread when Play was pressed,
+    // not MidiPlayer::getStartLocation() - that's only set once the MIDI
+    // worker has actually claimed and started this request, and reading
+    // it before then is either stale (a previous request's value) or
+    // unset.
+    const ConstScoreLocation start_location =
+        myCurrentPlaybackRequest->getStartLocation();
     startStopPlayback();
-    getCaret().moveToLocation(myMidiPlayer->getStartLocation());
+    getCaret().moveToLocation(start_location);
 }
 
 void PowerTabEditor::toggleMetronome()
