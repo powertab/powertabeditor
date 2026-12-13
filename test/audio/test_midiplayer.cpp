@@ -282,7 +282,7 @@ TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup")
 
     std::promise<bool> acknowledged_on_return;
     auto stop_result = acknowledged_on_return.get_future();
-    std::jthread stop_thread([&] {
+    std::thread stop_thread([&] {
         player->stopPlayback(request);
         acknowledged_on_return.set_value(request->isCompletionAcknowledged());
     });
