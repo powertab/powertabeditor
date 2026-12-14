@@ -30,6 +30,7 @@
 #include <QGraphicsItem>
 #include <QGraphicsSceneDragDropEvent>
 #include <QPrinter>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <score/score.h>
 
@@ -45,7 +46,8 @@ ScoreArea::ScoreArea(SettingsManager &settings_manager, QWidget *parent)
       myCaretPainter(nullptr),
       myDefaultPalette(&parent->palette()),
       myActivePalette(nullptr),
-      myDisableRedraw(false)
+      myDisableRedraw(false),
+      myIsAdjustingScroll(false)
 {
     setScene(&myScene);
 
@@ -284,6 +286,16 @@ void ScoreArea::print(QPrinter &printer)
 
 void ScoreArea::adjustScroll()
 {
+    // Scrolling makes QGraphicsView replay the last mouse event. If the mouse
+    // button is held down on a staff, that moves the caret and calls back into
+    // this function. When the view is too small to fit the caret, the scroll
+    // position can then flip back and forth until the stack overflows, so
+    // ignore any nested calls (gh-568).
+    if (myIsAdjustingScroll)
+        return;
+
+    const QScopedValueRollback<bool> guard(myIsAdjustingScroll, true);
+
     if (myDocument->getCaret().isInPlaybackMode())
     {
         QPoint point(0, myCaretPainter->getCurrentSystemRect().y());

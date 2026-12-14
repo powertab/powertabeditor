@@ -107,6 +107,8 @@ private:
     ScoreClickEvent myClickEvent;
     boost::signals2::scoped_connection mySettingsListener;
     bool myDisableRedraw;
+    /// Set while adjustScroll() is running, to ignore nested calls.
+    bool myIsAdjustingScroll;
 };
 
 #endif
