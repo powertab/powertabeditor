@@ -40,25 +40,24 @@ public:
                                const TuningDictionary &dictionary);
     ~PreferencesDialog();
 
-signals:
-    void toolboxIconSizePreviewChanged(int size);
-    void themePreviewChanged(ScoreTheme theme);
-    void systemSpacingPreviewChanged(double spacing);
-    void drawSystemOutlinePreviewChanged(bool draw);
-
 private slots:
     virtual void accept() override;
+    virtual void reject() override;
     void editTuning();
 
 private:
     /// Load the current preferences and initialize the widgets with those
     /// values.
     void loadCurrentSettings();
+    void saveCurrentSettings();
+    void restoreOriginalSettings();
 
     Ui::PreferencesDialog *ui;
     SettingsManager &mySettingsManager;
     const TuningDictionary &myDictionary;
+    SettingsTree myOriginalSettings;
     Tuning myDefaultTuning;
+    bool mySettingsChanged = false;
 };
 
 #endif

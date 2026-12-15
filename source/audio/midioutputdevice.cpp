@@ -14,7 +14,7 @@
   * You should have received a copy of the GNU General Public License
   * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
-  
+
 #include "midioutputdevice.h"
 
 #include <RtMidi.h>
@@ -295,7 +295,7 @@ bool MidiOutputDevice::setVibrato(int channel, uint8_t modulation)
 bool MidiOutputDevice::setSustain(int channel, bool sustainOn)
 {
     const uint8_t value = sustainOn ? 127 : 0;
-    
+
     return sendMidiMessage(ControlChange + channel, HoldPedal, value);
 }
 
