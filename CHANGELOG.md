@@ -7,6 +7,7 @@ Thanks to the following contributors who worked on this release:
 - @cameronwhite
 - @sbonaime
 - @benjamimo1
+- @FireSecretly
 
 ### Added
 - Added preference for whether the outline around each system is drawn (#550)
@@ -18,6 +19,7 @@ Thanks to the following contributors who worked on this release:
 
 ### Fixed
 - Fixed rest symbol alignment with the tab numbers (#540, #577)
+- Fixed crash when clicking on the score in a narrow window (#589, #568)
 
 ## [2.0.22] - 2025-06-29
 
