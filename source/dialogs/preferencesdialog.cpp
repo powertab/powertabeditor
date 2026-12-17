@@ -298,50 +298,7 @@ void PreferencesDialog::restoreOriginalSettings()
 
     auto settings = mySettingsManager.getWriteHandle();
 
-    settings->set(Settings::MidiApiName,
-                  myOriginalSettings.get(Settings::MidiApiName));
-    settings->set(Settings::MidiPortName,
-                  myOriginalSettings.get(Settings::MidiPortName));
-    settings->set(Settings::MidiVibratoLevel,
-                  myOriginalSettings.get(Settings::MidiVibratoLevel));
-    settings->set(Settings::MidiWideVibratoLevel,
-                  myOriginalSettings.get(Settings::MidiWideVibratoLevel));
-    settings->set(Settings::PlayNotesWhileEditing,
-                  myOriginalSettings.get(Settings::PlayNotesWhileEditing));
-    settings->set(Settings::MetronomeEnabled,
-                  myOriginalSettings.get(Settings::MetronomeEnabled));
-    settings->set(Settings::MetronomePreset,
-                  myOriginalSettings.get(Settings::MetronomePreset));
-    settings->set(Settings::MetronomeStrongAccent,
-                  myOriginalSettings.get(Settings::MetronomeStrongAccent));
-    settings->set(Settings::MetronomeWeakAccent,
-                  myOriginalSettings.get(Settings::MetronomeWeakAccent));
-    settings->set(Settings::CountInEnabled,
-                  myOriginalSettings.get(Settings::CountInEnabled));
-    settings->set(Settings::CountInPreset,
-                  myOriginalSettings.get(Settings::CountInPreset));
-    settings->set(Settings::CountInVolume,
-                  myOriginalSettings.get(Settings::CountInVolume));
-    settings->set(Settings::Theme,
-                  myOriginalSettings.get(Settings::Theme));
-    settings->set(Settings::OpenFilesInNewWindow,
-                  myOriginalSettings.get(Settings::OpenFilesInNewWindow));
-    settings->set(Settings::DrawSystemOutline,
-                  myOriginalSettings.get(Settings::DrawSystemOutline));
-    settings->set(Settings::SystemSpacing,
-                  myOriginalSettings.get(Settings::SystemSpacing));
-    settings->set(Settings::ToolboxIconSize,
-                  myOriginalSettings.get(Settings::ToolboxIconSize));
-    settings->set(Settings::BackupEnabled,
-                  myOriginalSettings.get(Settings::BackupEnabled));
-    settings->set(Settings::BackupInterval,
-                  myOriginalSettings.get(Settings::BackupInterval));
-    settings->set(Settings::DefaultInstrumentName,
-                  myOriginalSettings.get(Settings::DefaultInstrumentName));
-    settings->set(Settings::DefaultInstrumentPreset,
-                  myOriginalSettings.get(Settings::DefaultInstrumentPreset));
-    settings->set(Settings::DefaultTuning,
-                  myOriginalSettings.get(Settings::DefaultTuning));
+    *settings = myOriginalSettings;
 
     mySettingsChanged = false;
 }
