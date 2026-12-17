@@ -40,7 +40,8 @@ PreferencesDialog::PreferencesDialog(QWidget *parent,
     ui->setupUi(this);
 
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(ui->buttonBox, &QDialogButtonBox::rejected, this,
+            &PreferencesDialog::reject);
 
     // Add available MIDI ports.
     MidiOutputDevice device;
@@ -79,6 +80,59 @@ PreferencesDialog::PreferencesDialog(QWidget *parent,
     ui->backupIntervalSpinBox->setRange(5, 1000);
 
     loadCurrentSettings();
+
+    {
+        auto settings = mySettingsManager.getReadHandle();
+        myOriginalSettings = *settings;
+    }
+
+    const auto updateSettings = [this]() { saveCurrentSettings(); };
+    connect(ui->midiPortComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
+    connect(ui->vibratoStrengthSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->wideVibratoStrengthSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->playNotesWhileEditingCheckBox, &QCheckBox::toggled, this,
+            updateSettings);
+    connect(ui->metronomeEnabledCheckBox, &QCheckBox::toggled, this,
+            updateSettings);
+    connect(ui->metronomePresetComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
+    connect(ui->strongAccentVolumeSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->weakAccentVolumeSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->countInEnabledCheckBox, &QCheckBox::toggled, this,
+            updateSettings);
+    connect(ui->countInPresetComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
+    connect(ui->countInVolumeSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->scoreThemeComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
+    connect(ui->openInNewWindowCheckBox, &QCheckBox::toggled, this,
+            updateSettings);
+    connect(ui->drawSystemOutlineCheckBox, &QCheckBox::toggled, this,
+            updateSettings);
+    connect(ui->systemSpacingSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->toolboxIconSizeComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
+    connect(ui->enableAutoBackupCheckBox, &QCheckBox::toggled, this,
+            updateSettings);
+    connect(ui->backupIntervalSpinBox,
+            QOverload<int>::of(&QSpinBox::valueChanged), this, updateSettings);
+    connect(ui->defaultInstrumentNameLineEdit, &QLineEdit::textChanged, this,
+            updateSettings);
+    connect(ui->defaultPresetComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
 }
 
 PreferencesDialog::~PreferencesDialog()
@@ -140,6 +194,13 @@ void PreferencesDialog::loadCurrentSettings()
     ui->systemSpacingSpinBox->setValue(
       settings->get(Settings::SystemSpacing));
 
+    const int toolboxIconSize = settings->get(Settings::ToolboxIconSize);
+    ui->toolboxIconSizeComboBox->setCurrentIndex(
+        toolboxIconSize >= 0 &&
+                toolboxIconSize < ui->toolboxIconSizeComboBox->count()
+            ? toolboxIconSize
+            : 1);
+
     ui->defaultInstrumentNameLineEdit->setText(
         QString::fromStdString(settings->get(Settings::DefaultInstrumentName)));
     ui->defaultPresetComboBox->setCurrentIndex(
@@ -156,15 +217,19 @@ void PreferencesDialog::loadCurrentSettings()
             &PreferencesDialog::editTuning);
 }
 
-/// Save the new settings
-void PreferencesDialog::accept()
+void PreferencesDialog::saveCurrentSettings()
 {
     auto settings = mySettingsManager.getWriteHandle();
 
-    MidiApiAndPort apiAndPort = ui->midiPortComboBox->itemData(
-                ui->midiPortComboBox->currentIndex()).value<MidiApiAndPort>();
-    settings->set(Settings::MidiApiName, apiAndPort.first);
-    settings->set(Settings::MidiPortName, apiAndPort.second);
+    const int midiPortIndex = ui->midiPortComboBox->currentIndex();
+    if (midiPortIndex >= 0)
+    {
+        MidiApiAndPort apiAndPort =
+            ui->midiPortComboBox->itemData(midiPortIndex)
+                .value<MidiApiAndPort>();
+        settings->set(Settings::MidiApiName, apiAndPort.first);
+        settings->set(Settings::MidiPortName, apiAndPort.second);
+    }
 
     settings->set(Settings::MidiVibratoLevel,
                   ui->vibratoStrengthSpinBox->value());
@@ -207,6 +272,9 @@ void PreferencesDialog::accept()
     settings->set(Settings::SystemSpacing,
                   ui->systemSpacingSpinBox->value());
 
+    settings->set(Settings::ToolboxIconSize,
+                  ui->toolboxIconSizeComboBox->currentIndex());
+
     settings->set(Settings::BackupEnabled,
                   ui->enableAutoBackupCheckBox->isChecked());
     settings->set(Settings::BackupInterval,
@@ -220,7 +288,30 @@ void PreferencesDialog::accept()
 
     settings->set(Settings::DefaultTuning, myDefaultTuning);
 
+    mySettingsChanged = true;
+}
+
+void PreferencesDialog::restoreOriginalSettings()
+{
+    if (!mySettingsChanged)
+        return;
+
+    auto settings = mySettingsManager.getWriteHandle();
+
+    *settings = myOriginalSettings;
+
+    mySettingsChanged = false;
+}
+
+void PreferencesDialog::accept()
+{
     done(Accepted);
+}
+
+void PreferencesDialog::reject()
+{
+    restoreOriginalSettings();
+    QDialog::reject();
 }
 
 void PreferencesDialog::editTuning()
@@ -232,5 +323,6 @@ void PreferencesDialog::editTuning()
         myDefaultTuning = dialog.getTuning();
         ui->defaultTuningClickButton->setText(
             QString::fromStdString(Util::toString(myDefaultTuning)));
+        saveCurrentSettings();
     }
 }

@@ -41,6 +41,7 @@ void ScoreArea::Scene::dragEnterEvent(QGraphicsSceneDragDropEvent *event)
 
 ScoreArea::ScoreArea(SettingsManager &settings_manager, QWidget *parent)
     : QGraphicsView(parent),
+      myDocument(nullptr),
       myScoreInfoBlock(nullptr),
       myChordDiagramList(nullptr),
       myCaretPainter(nullptr),
@@ -339,7 +340,7 @@ bool ScoreArea::event(QEvent *event)
     // palette is changed.
     if (event->type() == QEvent::PaletteChange)
     {
-        if (!myDisableRedraw)
+        if (!myDisableRedraw && myDocument)
             this->renderDocument(*myDocument);
 
         return true;
@@ -351,10 +352,15 @@ bool ScoreArea::event(QEvent *event)
 void
 ScoreArea::loadTheme(const SettingsManager &settings_manager, bool redraw)
 {
-    auto settings = settings_manager.getReadHandle();
+    ScoreTheme theme;
+    {
+        auto settings = settings_manager.getReadHandle();
+        theme = settings->get(Settings::Theme);
+    }
+
     const QPalette *prev_palette = myActivePalette;
 
-    switch (settings->get(Settings::Theme))
+    switch (theme)
     {
         case ScoreTheme::SystemDefault:
             myActivePalette = myDefaultPalette;
@@ -369,33 +375,39 @@ ScoreArea::loadTheme(const SettingsManager &settings_manager, bool redraw)
 
     if (myActivePalette != prev_palette)
     {
-        // The palette change will be detected by the ScoreArea::event()
-        // listener, which is where the redraw decision is handled.
-        if (!redraw)
-            myDisableRedraw = true;
-
+        myDisableRedraw = true;
         setPalette(*myActivePalette);
+        setBackgroundBrush(myActivePalette->color(QPalette::Base));
         myDisableRedraw = false;
+
+        if (redraw && myDocument)
+            renderDocument(*myDocument);
     }
 }
 
 void
 ScoreArea::loadSystemSpacing(const SettingsManager &settings_manager, bool redraw)
 {
-    auto settings = settings_manager.getReadHandle();
     const double prev_spacing = mySystemSpacing;
-    mySystemSpacing = settings->get(Settings::SystemSpacing);
-    if (redraw && mySystemSpacing != prev_spacing)
+    {
+        auto settings = settings_manager.getReadHandle();
+        mySystemSpacing = settings->get(Settings::SystemSpacing);
+    }
+
+    if (redraw && myDocument && mySystemSpacing != prev_spacing)
         this->renderDocument(*myDocument);
 }
 
 void
 ScoreArea::loadDrawSystemOutline(const SettingsManager &settings_manager, bool redraw)
 {
-    auto settings = settings_manager.getReadHandle();
     const bool prev_value = myDrawSystemOutline;
-    myDrawSystemOutline = settings->get(Settings::DrawSystemOutline);
-    if (redraw && myDrawSystemOutline != prev_value)
+    {
+        auto settings = settings_manager.getReadHandle();
+        myDrawSystemOutline = settings->get(Settings::DrawSystemOutline);
+    }
+
+    if (redraw && myDocument && myDrawSystemOutline != prev_value)
         this->renderDocument(*myDocument);
 }
 
