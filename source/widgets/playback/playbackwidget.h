@@ -20,6 +20,8 @@
 
 #include <QWidget>
 
+#include <array>
+
 namespace Ui {
 class PlaybackWidget;
 }
@@ -32,6 +34,10 @@ class PlaybackWidget : public QWidget
     Q_OBJECT
 
 public:
+    static constexpr int MIN_SPEED = 25;
+    static constexpr int MAX_SPEED = 125;
+    static constexpr std::array<int, 5> SPEED_LEVELS = { MIN_SPEED, 50, 75, 100, MAX_SPEED };
+
     explicit PlaybackWidget(const QAction &play_pause_command,
                             const QAction &rewind_command,
                             const QAction &stop_command,
@@ -60,11 +66,13 @@ signals:
 
 private:
     void setupZoomComboBox(double initial_zoom);
+    void setupSpeedComboBox(int initial_speed);
     void onSettingChanged(const std::string &setting);
 
     Ui::PlaybackWidget *ui;
     QButtonGroup *myVoices;
     int myPlayerFilterStart = 0;
+    int myPlaybackSpeed = 100;
 };
 
 #endif
