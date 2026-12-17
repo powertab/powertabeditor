@@ -46,7 +46,7 @@ struct PListValueVisitor
 
     NSObject *operator()(const SettingList &list) const
     {
-        auto array = [NSMutableArray arrayWithCapacity:list.values.size()];
+        auto array = [NSMutableArray arrayWithCapacity:list.values.size()]; 
 
         for (auto &&value : list.values)
         {
