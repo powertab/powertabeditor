@@ -130,7 +130,11 @@ void Score::serialize(Archive &ar, const FileVersion version)
     ar("systems", mySystems);
     ar("players", myPlayers);
     ar("instruments", myInstruments);
-    ar("line_spacing", myLineSpacing);
+
+    // Go through setLineSpacing() to reject invalid values.
+    int spacing = myLineSpacing;
+    ar("line_spacing", spacing);
+    setLineSpacing(spacing);
 
     if (version >= FileVersion::VIEW_FILTERS)
         ar("view_filters", myViewFilters);

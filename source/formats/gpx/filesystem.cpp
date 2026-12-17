@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cassert>
 #include <formats/fileformat.h>
+#include <stdexcept>
 
 enum ChunkHeader
 {
@@ -77,6 +78,9 @@ Gpx::FileSystem::FileSystem(std::istream &stream)
         {
             const int32_t p = input.readBits(4);
             const int32_t offset = input.readBits(p, Gpx::BitStream::Reversed);
+            if (offset > static_cast<int32_t>(output.size()))
+                throw std::out_of_range("Invalid offset. File may be corrupt");
+
             const size_t startPos = output.size() - offset;
 
             const int32_t length = std::clamp<int32_t>(
