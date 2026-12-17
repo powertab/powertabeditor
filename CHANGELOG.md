@@ -16,6 +16,7 @@ Thanks to the following contributors who worked on this release:
 - During playback, clicking on the score will seek to that location (#571, #573)
 
 ### Changed
+- The macOS Intel build is no longer supported.
 
 ### Fixed
 - Fixed rest symbol alignment with the tab numbers (#540, #577)
