@@ -93,10 +93,11 @@ parseScoreInfo(const pugi::xml_node &node)
     // Skipping FirstPageHeader, FirstPageFooter, PageHeader, PageFooter
     // These seem to be specific to Guitar Pro's text formatting.
 
-    // Skipping ScoreSystemsDefaultLayout, ScoreZoomPolicy,
-    // ScoreZoom, MultiVoice.
+    // Skipping ScoreZoomPolicy, ScoreZoom, MultiVoice.
     info.myScoreSystemsLayout =
         toIntList(splitString(node.child_value("ScoreSystemsLayout")));
+    info.myScoreSystemsDefaultLayout =
+        node.child("ScoreSystemsDefaultLayout").text().as_int(0);
 
     return info;
 }
