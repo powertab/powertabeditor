@@ -18,8 +18,10 @@
 #include "to_pt2.h"
 #include "document.h"
 
+#include <algorithm>
 #include <boost/date_time/gregorian/gregorian_types.hpp>
 #include <boost/rational.hpp>
+#include <cstdint>
 #include <numeric>
 
 #include <formats/fileformat.h>
@@ -1208,7 +1210,87 @@ isValidLayout(const std::vector<int> &layout, int num_bars)
 {
     // The layout's number of bars may not be an exact match - the final system
     // in the layout might include room for more bars.
-    return std::accumulate(layout.begin(), layout.end(), 0) >= num_bars;
+    // Sum using a wider type, since a corrupt file could have huge entries
+    // that would otherwise overflow.
+    return std::accumulate(layout.begin(), layout.end(), int64_t{ 0 }) >=
+           num_bars;
+}
+
+/// Returns the layout without any invalid (zero or negative) entries.
+static std::vector<int>
+removeEmptySystems(std::vector<int> layout)
+{
+    layout.erase(std::remove_if(layout.begin(), layout.end(),
+                                [](int num_bars) { return num_bars <= 0; }),
+                 layout.end());
+    return layout;
+}
+
+/// Selects the layout to use, which might not cover every bar.
+static std::vector<int>
+selectSystemsLayout(const Gp7::Document &doc, int num_bars)
+{
+    // The multi-track layout is sometimes invalid (particularly for .gpx
+    // files). So, fall back to the first track's layout if we need to.
+    std::vector<int> layout =
+        removeEmptySystems(doc.myScoreInfo.myScoreSystemsLayout);
+    // Sum using a wider type, as in isValidLayout(). The total is also kept up
+    // to date when extending the layout below.
+    int64_t covered_bars =
+        std::accumulate(layout.begin(), layout.end(), int64_t{ 0 });
+    if (covered_bars >= num_bars)
+        return layout;
+
+    if (!doc.myTracks.empty())
+    {
+        std::vector<int> track_layout =
+            removeEmptySystems(doc.myTracks[0].mySystemsLayout);
+        if (isValidLayout(track_layout, num_bars))
+            return track_layout;
+    }
+
+    // The layout list may only specify the first few systems, and the
+    // remaining systems use the default number of bars per system.
+    static constexpr int FALLBACK_BARS_PER_SYSTEM = 4;
+    int default_bars = doc.myScoreInfo.myScoreSystemsDefaultLayout;
+    if (default_bars <= 0)
+        default_bars = FALLBACK_BARS_PER_SYSTEM;
+
+    while (covered_bars < num_bars)
+    {
+        layout.push_back(default_bars);
+        covered_bars += default_bars;
+    }
+
+    return layout;
+}
+
+/// Returns the number of bars in each system, covering every bar exactly
+/// once.
+static std::vector<int>
+resolveSystemsLayout(const Gp7::Document &doc)
+{
+    const int num_bars = static_cast<int>(doc.myMasterBars.size());
+
+    // A score without any bars still has a single empty system, which holds
+    // the players.
+    if (num_bars == 0)
+        return { 0 };
+
+    // Stop once every bar has been placed, and shorten the final system if
+    // the layout has room for more bars.
+    std::vector<int> layout;
+    int remaining_bars = num_bars;
+    for (int system_bars : selectSystemsLayout(doc, num_bars))
+    {
+        if (remaining_bars <= 0)
+            break;
+
+        layout.push_back(std::min(system_bars, remaining_bars));
+        remaining_bars -= layout.back();
+    }
+
+    return layout;
 }
 
 void
@@ -1216,18 +1298,8 @@ Gp7::convert(const Gp7::Document &doc, Score &score)
 {
     convertScoreInfo(doc.myScoreInfo, score);
 
-    // The multi-track layout is sometimes invalid (particularly for .gpx
-    // files). So, fall back to the first track's layout if we need to.
-    std::vector<int> layout = doc.myScoreInfo.myScoreSystemsLayout;
-    if (!isValidLayout(layout, static_cast<int>(doc.myMasterBars.size())) &&
-        !doc.myTracks.empty())
-    {
-        layout = doc.myTracks[0].mySystemsLayout;
-        assert(isValidLayout(layout, static_cast<int>(doc.myMasterBars.size())));
-    }
-
     int bar_idx = 0;
-    for (int num_bars : layout)
+    for (int num_bars : resolveSystemsLayout(doc))
     {
         const int bar_end = std::min(bar_idx + num_bars,
                                      static_cast<int>(doc.myMasterBars.size()));

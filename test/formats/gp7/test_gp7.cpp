@@ -54,6 +54,9 @@ TEST_CASE("Formats/Gp7Import/ScoreInfo/Basic")
     REQUIRE(data.getCopyright() == "The copyright date");
     REQUIRE(data.getLyrics() == "");
     REQUIRE(data.getPerformanceNotes() == "The instructions");
+
+    // The file has no bars, but should still have a single (empty) system.
+    REQUIRE(score.getSystems().size() == 1);
 }
 
 // Verify that the "Words & Music" style header is imported properly.
@@ -504,6 +507,134 @@ TEST_CASE("Formats/Gp7Import/Bars")
             REQUIRE(bar.getBarType() == Barline::DoubleBarFine);
         }
     }
+}
+
+/// Returns the number of bars in each system. A repeat end followed by a
+/// repeat start within a system uses an extra barline, which doesn't start a
+/// new bar.
+static std::vector<int>
+getBarsPerSystem(const Score &score)
+{
+    std::vector<int> bars_per_system;
+    for (const System &system : score.getSystems())
+    {
+        const auto &barlines = system.getBarlines();
+        int num_bars = static_cast<int>(barlines.size()) - 1;
+        for (size_t i = 1; i < barlines.size(); ++i)
+        {
+            if (barlines[i - 1].getBarType() == Barline::RepeatEnd &&
+                barlines[i].getBarType() == Barline::RepeatStart)
+            {
+                --num_bars;
+            }
+        }
+
+        bars_per_system.push_back(num_bars);
+    }
+
+    return bars_per_system;
+}
+
+/// Checks that the last bar of the file (bars.gp ends with a double bar fine)
+/// was imported into the last system.
+static void
+requireFinalBarImported(const Score &score)
+{
+    REQUIRE(!score.getSystems().empty());
+    const System &last_system = score.getSystems().back();
+    REQUIRE(last_system.getBarlines().back().getBarType() ==
+            Barline::DoubleBarFine);
+}
+
+// The score's layout list only covers the first systems, and the remaining
+// systems use the default layout.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/ExtendWithDefault")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_default.gp"),
+                  score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 1, 3, 2, 2, 1 });
+    requireFinalBarImported(score);
+}
+
+// Invalid entries in the layout are ignored, and without a default layout the
+// remaining systems have a fixed number of bars.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/FixedFallback")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_fallback.gp"),
+                  score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 2, 4, 3 });
+    requireFinalBarImported(score);
+    // The leading empty system shouldn't create the players twice.
+    REQUIRE(score.getPlayers().size() == 1);
+}
+
+// With no usable layout in the score or the track, and no default layout, every
+// bar is still imported using a fixed number of bars per system.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/EmptyLayout")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_empty.gp"), score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 4, 4, 1 });
+    requireFinalBarImported(score);
+    REQUIRE(score.getPlayers().size() == 1);
+}
+
+// Entries past the last bar shouldn't create empty systems.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/SurplusEntries")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_surplus.gp"),
+                  score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 4, 4, 1 });
+    requireFinalBarImported(score);
+}
+
+// Invalid entries are removed before checking whether the score's layout covers
+// every bar, so the score's layout is used rather than the track's layout.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/FilterScoreLayout")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_filter_score.gp"),
+                  score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 5, 4 });
+    requireFinalBarImported(score);
+}
+
+// Invalid entries in the track's layout don't create empty systems.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/FilterTrackLayout")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_filter_track.gp"),
+                  score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 3, 3, 3 });
+    requireFinalBarImported(score);
+}
+
+// Huge entries whose sum overflows an int still cover every bar, rather than
+// extending the layout until the sum wraps around.
+TEST_CASE("Formats/Gp7Import/SystemsLayout/HugeEntries")
+{
+    Score score;
+    Gp7Importer importer;
+    importer.load(Paths::getAppDirPath("data/systems_layout_overflow.gp"),
+                  score);
+
+    REQUIRE(getBarsPerSystem(score) == std::vector<int>{ 9 });
+    requireFinalBarImported(score);
 }
 
 TEST_CASE("Formats/Gp7Import/TempoChanges")

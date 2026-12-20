@@ -163,6 +163,13 @@ set( data_files
     formats/gp7/data/irregular_groups.gp
     formats/gp7/data/notes.gp
     formats/gp7/data/score_info.gp
+    formats/gp7/data/systems_layout_default.gp
+    formats/gp7/data/systems_layout_empty.gp
+    formats/gp7/data/systems_layout_fallback.gp
+    formats/gp7/data/systems_layout_filter_score.gp
+    formats/gp7/data/systems_layout_filter_track.gp
+    formats/gp7/data/systems_layout_overflow.gp
+    formats/gp7/data/systems_layout_surplus.gp
     formats/gp7/data/text.gp
     formats/gp7/data/tracks.gp
     formats/gp7/data/tremolo_bars.gp

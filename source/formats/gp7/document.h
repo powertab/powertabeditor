@@ -51,9 +51,13 @@ struct ScoreInfo
     std::string myTabber;
     std::string myInstructions;
     std::string myNotices;
-    /// This seems to be the number of bars per system when in multi-track
-    /// view.
+    /// The number of bars per system when in multi-track view. This may only
+    /// list the leading systems - any further systems use
+    /// myScoreSystemsDefaultLayout.
     std::vector<int> myScoreSystemsLayout;
+    /// The number of bars per system for any systems not listed in
+    /// myScoreSystemsLayout, or 0 if not specified.
+    int myScoreSystemsDefaultLayout = 0;
 };
 
 struct TempoChange
