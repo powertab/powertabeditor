@@ -19,6 +19,7 @@
 #define APP_SCOREAREA_H
 
 #include "settingsmanager.h"
+#include "settings.h"
 
 #include <memory>
 #include <QGraphicsScene>

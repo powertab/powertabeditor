@@ -19,6 +19,7 @@
 #define DIALOGS_PREFERENCESDIALOG_H
 
 #include <QDialog>
+#include <app/settings.h>
 #include <score/tuning.h>
 
 namespace Ui {
@@ -41,17 +42,22 @@ public:
 
 private slots:
     virtual void accept() override;
+    virtual void reject() override;
     void editTuning();
 
 private:
     /// Load the current preferences and initialize the widgets with those
     /// values.
     void loadCurrentSettings();
+    void saveCurrentSettings();
+    void restoreOriginalSettings();
 
     Ui::PreferencesDialog *ui;
     SettingsManager &mySettingsManager;
     const TuningDictionary &myDictionary;
+    SettingsTree myOriginalSettings;
     Tuning myDefaultTuning;
+    bool mySettingsChanged = false;
 };
 
 #endif
