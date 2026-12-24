@@ -380,6 +380,10 @@ ScoreArea::loadTheme(const SettingsManager &settings_manager, bool redraw)
         myDisableRedraw = true;
         setPalette(theme == ScoreTheme::SystemDefault ? QPalette()
                                                      : *myActivePalette);
+        // A parent style sheet can keep the viewport's text color stale.
+        viewport()->setPalette(theme == ScoreTheme::SystemDefault
+                                   ? QPalette()
+                                   : *myActivePalette);
         setBackgroundBrush(myActivePalette->color(QPalette::Base));
         myDisableRedraw = false;
 

@@ -22,6 +22,7 @@ Thanks to the following contributors who worked on this release:
 - The toolbox now uses 15% of the window width, with icon columns adapting to fill each row
 
 ### Fixed
+- Fixed time and key signatures not using the selected score theme.
 - Fixed rest symbol alignment with the tab numbers (#540, #577)
 - Fixed crash when clicking on the score in a narrow window (#589, #568)
 - Fixed crashes when importing some Guitar Pro files (#574, #590)
