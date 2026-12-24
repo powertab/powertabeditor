@@ -48,7 +48,7 @@ jobs:
       uses: jurplel/install-qt-action@v4
       with:
         arch: clang_64
-        version: 6.8.*
+        version: 6.12.*
 
     - name: Generate Project
       run: cmake -S ${GITHUB_WORKSPACE} -B ${{runner.workspace}}/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -99,7 +99,7 @@ jobs:
       uses: jurplel/install-qt-action@v4
       with:
         arch: win64_msvc2019_64
-        version: 6.7.2
+        version: 6.8.*
 
     - name: Generate Project
       run: cmake -A x64 -B ./build -DPTE_ENABLE_PCH=1 -DCMAKE_TOOLCHAIN_FILE="${env:VCPKG_INSTALLATION_ROOT}/scripts/buildsystems/vcpkg.cmake"
