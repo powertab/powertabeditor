@@ -23,6 +23,7 @@ Thanks to the following contributors who worked on this release:
 ### Fixed
 - Fixed rest symbol alignment with the tab numbers (#540, #577)
 - Fixed crash when clicking on the score in a narrow window (#589, #568)
+- Fixed crashes when importing some Guitar Pro files (#574, #590)
 
 ## [2.0.22] - 2025-06-29
 
