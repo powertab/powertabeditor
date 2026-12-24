@@ -127,6 +127,7 @@
 #include <formats/fileformatmanager.h>
 
 #include <QActionGroup>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDesktopServices>
@@ -143,6 +144,7 @@
 #include <QPrintPreviewDialog>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QStyle>
 #include <QTabBar>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -201,6 +203,23 @@ PowerTabEditor::PowerTabEditor()
     myTuningDictionary->loadInBackground();
     mySettingsManager->load(Paths::getConfigDir());
 
+    auto updateApplicationTheme =
+        [this, systemStyle = QApplication::style()->objectName(),
+         currentTheme = ApplicationTheme::SystemDefault]() mutable {
+            ApplicationTheme theme;
+            {
+                auto settings = mySettingsManager->getReadHandle();
+                theme = settings->get(Settings::AppTheme);
+            }
+            if (theme != currentTheme)
+            {
+                applyApplicationTheme(theme, systemStyle);
+                currentTheme = theme;
+            }
+        };
+    updateApplicationTheme();
+    mySettingsManager->subscribeToChanges(updateApplicationTheme);
+
     createMidiThread();
 
     createMixer();
@@ -231,6 +250,7 @@ PowerTabEditor::PowerTabEditor()
     // area, since the native one can be invisible (e.g. on macOS).
     setStyleSheet("QMainWindow::separator { background: palette(mid); "
                   "width: 1px; height: 1px; }");
+    refreshStyleOnPaletteChange(*this);
     setMinimumSize(800, 600);
     setWindowState(Qt::WindowMaximized);
     setWindowTitle(getApplicationName());

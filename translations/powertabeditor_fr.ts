@@ -3126,6 +3126,10 @@
         <translation>Ouvrir les fichiers dans une nouvelle fenêtre :</translation>
     </message>
     <message>
+        <source>Application Theme:</source>
+        <translation>Thème de l&apos;application :</translation>
+    </message>
+    <message>
         <location filename="../source/dialogs/preferencesdialog.ui" line="249"/>
         <source>Score Theme:</source>
         <translation>Thème de la partition :</translation>

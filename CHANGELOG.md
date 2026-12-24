@@ -10,6 +10,7 @@ Thanks to the following contributors who worked on this release:
 - @FireSecretly
 
 ### Added
+- Added an application theme preference with system, light, and dark options and live preview.
 - Added preference for whether the outline around each system is drawn (#550)
 - Added a small, medium, large, or extra-large toolbox icon size preference (#580, #491)
 - Ties are now drawn in the tab staff in addition to the standard notation (#561, #515)
@@ -21,6 +22,7 @@ Thanks to the following contributors who worked on this release:
 - The toolbox now uses 15% of the window width, with icon columns adapting to fill each row
 
 ### Fixed
+- Fixed time and key signatures not using the selected score theme.
 - Fixed rest symbol alignment with the tab numbers (#540, #577)
 - Fixed crash when clicking on the score in a narrow window (#589, #568)
 - Fixed crashes when importing some Guitar Pro files (#574, #590)

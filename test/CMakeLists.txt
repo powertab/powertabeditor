@@ -211,6 +211,19 @@ add_test(
     COMMAND pte_tests exclude:Formats/PowerTabOldImport/Directions
 )
 
+pte_executable(
+    CONSOLE
+    NAME pte_preferences_tests
+    SOURCES dialogs/test_preferencesdialog.cpp
+    DEPENDS doctest::doctest pteapp rtmidi::rtmidi
+)
+
+add_test(
+    NAME preferences_tests
+    COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen
+            $<TARGET_FILE:pte_preferences_tests>
+)
+
 pte_copyfiles(
     NAME pte_tests_data
     DESTINATION ${PTE_DATA_DIR}

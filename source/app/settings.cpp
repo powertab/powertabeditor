@@ -18,6 +18,9 @@
 #include "settings.h"
 
 #include <app/paths.h>
+#include <QApplication>
+#include <QStyle>
+#include <QStyleHints>
 #include <score/generalmidi.h>
 #include <widgets/toolbox/toolbox.h>
 #include <sstream>
@@ -25,6 +28,75 @@
 static const std::string theLightName("light");
 static const std::string theDarkName("dark");
 static const std::string theDefaultName("default");
+
+void refreshStyleOnPaletteChange(QWidget &widget)
+{
+    // Reapply inherited style sheets after Qt has propagated the new palette.
+    QObject::connect(qApp, &QGuiApplication::paletteChanged, &widget,
+                     [&widget](const QPalette &) {
+                         widget.setStyleSheet(widget.styleSheet());
+                     },
+                     Qt::QueuedConnection);
+}
+
+void applyApplicationTheme(ApplicationTheme theme, const QString &systemStyle)
+{
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (QGuiApplication::platformName() == QStringLiteral("cocoa"))
+    {
+        switch (theme)
+        {
+            case ApplicationTheme::SystemDefault:
+                QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Unknown);
+                break;
+            case ApplicationTheme::Light:
+                QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+                break;
+            case ApplicationTheme::Dark:
+                QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+                break;
+        }
+        return;
+    }
+#endif
+    if (theme == ApplicationTheme::SystemDefault)
+    {
+        QApplication::setPalette(QPalette());
+        if (!QApplication::setStyle(systemStyle))
+            qWarning("Could not restore the system application style");
+        return;
+    }
+
+    if (!QApplication::setStyle("Fusion"))
+    {
+        qWarning("Could not apply the Fusion application style");
+        return;
+    }
+    QPalette palette =
+        theme == ApplicationTheme::Light
+            ? QPalette(QColor(239, 239, 239))
+            : QApplication::style()->standardPalette();
+    if (theme == ApplicationTheme::Dark)
+    {
+        palette.setColor(QPalette::Window, QColor(53, 53, 53));
+        palette.setColor(QPalette::WindowText, Qt::white);
+        palette.setColor(QPalette::Base, QColor(35, 35, 35));
+        palette.setColor(QPalette::AlternateBase, QColor(53, 53, 53));
+        palette.setColor(QPalette::ToolTipBase, QColor(53, 53, 53));
+        palette.setColor(QPalette::ToolTipText, Qt::white);
+        palette.setColor(QPalette::Text, Qt::white);
+        palette.setColor(QPalette::Button, QColor(53, 53, 53));
+        palette.setColor(QPalette::ButtonText, Qt::white);
+        palette.setColor(QPalette::BrightText, Qt::red);
+        palette.setColor(QPalette::Link, QColor(100, 170, 255));
+        palette.setColor(QPalette::Highlight, QColor(42, 130, 218));
+        palette.setColor(QPalette::HighlightedText, Qt::white);
+        palette.setColor(QPalette::Disabled, QPalette::Text, Qt::gray);
+        palette.setColor(QPalette::Disabled, QPalette::WindowText, Qt::gray);
+        palette.setColor(QPalette::Disabled, QPalette::ButtonText, Qt::gray);
+    }
+    QApplication::setPalette(palette);
+}
 
 namespace Settings
 {
@@ -48,6 +120,9 @@ const Setting<int> ToolboxIconSize("app/toolbox_icon_size",
                                    ToolBox::DEFAULT_ICON_SIZE);
 
 const Setting<ScoreTheme> Theme("app/score_theme", ScoreTheme::SystemDefault);
+
+const Setting<ApplicationTheme> AppTheme("app/application_theme",
+                                         ApplicationTheme::SystemDefault);
 
 const Setting<std::string> DefaultInstrumentName("app/default_instrument_name",
                                                  "Untitled");
@@ -148,6 +223,31 @@ SettingValueConverter<ScoreTheme>::to(const ScoreTheme &theme)
         case ScoreTheme::Light:
             return theLightName;
         case ScoreTheme::Dark:
+            return theDarkName;
+        default:
+            return theDefaultName;
+    }
+}
+
+ApplicationTheme
+SettingValueConverter<ApplicationTheme>::from(const SettingsTree::SettingValue &v)
+{
+    const std::string name = std::get<std::string>(v);
+    if (name == theLightName)
+        return ApplicationTheme::Light;
+    if (name == theDarkName)
+        return ApplicationTheme::Dark;
+    return ApplicationTheme::SystemDefault;
+}
+
+SettingsTree::SettingValue
+SettingValueConverter<ApplicationTheme>::to(const ApplicationTheme &theme)
+{
+    switch (theme)
+    {
+        case ApplicationTheme::Light:
+            return theLightName;
+        case ApplicationTheme::Dark:
             return theDarkName;
         default:
             return theDefaultName;
