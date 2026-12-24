@@ -27,7 +27,10 @@ jobs:
     - name: Build
       run: ninja -C ${{runner.workspace}}/build
     - name: Test
-      run: ${{runner.workspace}}/build/bin/pte_tests
+      working-directory: ${{runner.workspace}}/build
+      run: |
+        ./bin/pte_tests
+        ctest --output-on-failure -R preferences_tests
 
   build-macos:
 
@@ -55,7 +58,10 @@ jobs:
     - name: Build
       run: cmake --build ${{runner.workspace}}/build
     - name: Test
-      run: ${{runner.workspace}}/build/bin/pte_tests
+      working-directory: ${{runner.workspace}}/build
+      run: |
+        ./bin/pte_tests
+        ctest --output-on-failure -R preferences_tests
 
     # Skip building the installer for PRs, since code signing / notarizing requires access to the repo's secrets.
     - name: Add Certificates to Keychain
@@ -106,7 +112,10 @@ jobs:
     - name: Build
       run: cmake --build ./build --config Release
     - name: Test
-      run: ./build/bin/pte_tests.exe
+      working-directory: ./build
+      run: |
+        ./bin/pte_tests.exe
+        ctest --output-on-failure -R preferences_tests
 
     - name: Build Installer
       run: |

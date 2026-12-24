@@ -72,7 +72,10 @@ void applyApplicationTheme(ApplicationTheme theme, const QString &systemStyle)
         qWarning("Could not apply the Fusion application style");
         return;
     }
-    QPalette palette = QApplication::style()->standardPalette();
+    QPalette palette =
+        theme == ApplicationTheme::Light
+            ? QPalette(QColor(239, 239, 239))
+            : QApplication::style()->standardPalette();
     if (theme == ApplicationTheme::Dark)
     {
         palette.setColor(QPalette::Window, QColor(53, 53, 53));
