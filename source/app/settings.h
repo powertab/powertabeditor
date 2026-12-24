@@ -23,6 +23,8 @@
 #include <score/tuning.h>
 #include <util/settingstree.h>
 
+class QWidget;
+
 /// Preference for whether the score should follow the system default colors,
 /// or always use a light / dark theme.
 enum class ScoreTheme : int
@@ -31,6 +33,16 @@ enum class ScoreTheme : int
     Light,
     Dark
 };
+
+enum class ApplicationTheme : int
+{
+    SystemDefault,
+    Light,
+    Dark
+};
+
+void applyApplicationTheme(ApplicationTheme theme, const QString &systemStyle);
+void refreshStyleOnPaletteChange(QWidget &widget);
 
 /// All predefined settings and their default values.
 namespace Settings
@@ -41,6 +53,7 @@ namespace Settings
     extern const Setting<QByteArray> WindowState;
     extern const Setting<std::vector<std::string>> RecentFiles;
     extern const Setting<ScoreTheme> Theme;
+    extern const Setting<ApplicationTheme> AppTheme;
     extern const Setting<bool> OpenFilesInNewWindow;
     extern const Setting<bool> DrawSystemOutline;
     extern const Setting<int> SystemSpacing;
@@ -80,6 +93,13 @@ struct SettingValueConverter<ScoreTheme>
 {
     static ScoreTheme from(const SettingsTree::SettingValue &v);
     static SettingsTree::SettingValue to(const ScoreTheme &theme);
+};
+
+template <>
+struct SettingValueConverter<ApplicationTheme>
+{
+    static ApplicationTheme from(const SettingsTree::SettingValue &v);
+    static SettingsTree::SettingValue to(const ApplicationTheme &theme);
 };
 
 #endif

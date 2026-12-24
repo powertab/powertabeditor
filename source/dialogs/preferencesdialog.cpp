@@ -26,6 +26,8 @@
 #include <score/generalmidi.h>
 #include <util/tostring.h>
 
+#include <QTabBar>
+
 typedef std::pair<std::string, std::string> MidiApiAndPort;
 Q_DECLARE_METATYPE(MidiApiAndPort)
 
@@ -38,6 +40,8 @@ PreferencesDialog::PreferencesDialog(QWidget *parent,
       myDictionary(dictionary)
 {
     ui->setupUi(this);
+    ui->tabWidget->tabBar()->moveTab(1, 0);
+    ui->tabWidget->setCurrentWidget(ui->generalTab);
 
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(ui->buttonBox, &QDialogButtonBox::rejected, this,
@@ -115,6 +119,9 @@ PreferencesDialog::PreferencesDialog(QWidget *parent,
     connect(ui->scoreThemeComboBox,
             QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             updateSettings);
+    connect(ui->applicationThemeComboBox,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            updateSettings);
     connect(ui->openInNewWindowCheckBox, &QCheckBox::toggled, this,
             updateSettings);
     connect(ui->drawSystemOutlineCheckBox, &QCheckBox::toggled, this,
@@ -184,6 +191,9 @@ void PreferencesDialog::loadCurrentSettings()
 
     ui->scoreThemeComboBox->setCurrentIndex(
         static_cast<int>(settings->get(Settings::Theme)));
+
+    ui->applicationThemeComboBox->setCurrentIndex(
+        static_cast<int>(settings->get(Settings::AppTheme)));
 
     ui->openInNewWindowCheckBox->setChecked(
         settings->get(Settings::OpenFilesInNewWindow));
@@ -262,6 +272,9 @@ void PreferencesDialog::saveCurrentSettings()
 
     settings->set(Settings::Theme, static_cast<ScoreTheme>(
                                        ui->scoreThemeComboBox->currentIndex()));
+
+    settings->set(Settings::AppTheme, static_cast<ApplicationTheme>(
+                                          ui->applicationThemeComboBox->currentIndex()));
 
     settings->set(Settings::OpenFilesInNewWindow,
                   ui->openInNewWindowCheckBox->isChecked());
