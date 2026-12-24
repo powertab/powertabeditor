@@ -115,7 +115,7 @@ jobs:
       working-directory: ./build
       run: |
         ./bin/pte_tests.exe
-        ctest --output-on-failure -R preferences_tests
+        ctest -C Release --output-on-failure -R preferences_tests
 
     - name: Build Installer
       run: |
