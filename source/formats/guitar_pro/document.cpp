@@ -962,10 +962,17 @@ void Measure::load(InputStream &stream)
     myIsDoubleBar = flags.test(MeasureHeader::DoubleBar);
     myIsRepeatBegin = flags.test(MeasureHeader::RepeatBegin);
     if (flags.test(MeasureHeader::RepeatEnd))
+    {
         myRepeatEnd = stream.read<int8_t>();
+        // Before GP5, the first time through the section isn't counted.
+        if (stream.version() <= Version4)
+            ++*myRepeatEnd;
+    }
 
-    if (flags.test(MeasureHeader::AltEnding))
-        myAlternateEnding = stream.read<int8_t>();
+    // Before GP5, this is a number instead of a bit mask. See
+    // convertAlternateEndings().
+    if (flags.test(MeasureHeader::AltEnding) && stream.version() <= Version4)
+        myAlternateEnding = stream.read<uint8_t>();
 
     if (flags.test(MeasureHeader::Marker))
         loadMarker(stream);
@@ -987,9 +994,10 @@ void Measure::load(InputStream &stream)
             stream.skip(4);
         }
 
-        // Unknown blank byte.
-        if (!flags.test(MeasureHeader::AltEnding))
-            stream.skip(1);
+        // This byte is left blank if there isn't an alternate ending.
+        const uint8_t endings = stream.read<uint8_t>();
+        if (flags.test(MeasureHeader::AltEnding))
+            myAlternateEnding = endings;
 
         // Triplet feel.
         stream.skip(1);
@@ -1085,6 +1093,43 @@ void Track::load(InputStream &stream)
     }
 }
 
+/// Before GP5, only the last number of each alternate ending is stored. For
+/// example, the endings "1-3" and "4" are stored as 3 and 4. Convert these to a
+/// bit mask to match GP5.
+static void convertAlternateEndings(std::vector<Measure> &measures)
+{
+    static constexpr int max_number = 8;
+    int prev_number = 0;
+    bool prev_repeat_end = false;
+
+    for (Measure &measure : measures)
+    {
+        // The numbers start again for each repeated section. However, the bar
+        // after a repeat end can be both the final ending of that section and
+        // the start of the next section.
+        if (measure.myIsRepeatBegin &&
+            !(prev_repeat_end && measure.myAlternateEnding))
+        {
+            prev_number = 0;
+        }
+        prev_repeat_end = measure.myRepeatEnd.has_value();
+
+        if (!measure.myAlternateEnding)
+            continue;
+
+        const int number = *measure.myAlternateEnding;
+        if (number <= prev_number)
+            prev_number = 0;
+
+        std::bitset<max_number> endings;
+        for (int i = prev_number; i < std::min(number, max_number); ++i)
+            endings.set(i);
+
+        measure.myAlternateEnding = static_cast<int>(endings.to_ulong());
+        prev_number = number;
+    }
+}
+
 void Document::load(InputStream &stream)
 {
     myHeader.load(stream);
@@ -1154,6 +1199,9 @@ void Document::load(InputStream &stream)
         measure.load(stream);
         myMeasures.push_back(measure);
     }
+
+    if (stream.version() <= Version4)
+        convertAlternateEndings(myMeasures);
 
     for (int i = 0; i < numTracks; ++i)
     {

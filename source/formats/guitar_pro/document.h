@@ -203,10 +203,12 @@ struct Staff
 
 struct Measure
 {
+    /// The numerator and denominator are stored separately, and only if they are
+    /// different from the previous bar.
     struct TimeSignatureChange
     {
-        int myNumerator = 4;
-        int myDenominator = 4;
+        std::optional<int> myNumerator;
+        std::optional<int> myDenominator;
     };
 
     struct KeySignatureChange
@@ -223,14 +225,15 @@ struct Measure
     bool myIsRepeatBegin;
     /// The numerator and denominator if there is a time signature change,
     std::optional<TimeSignatureChange> myTimeSignatureChange;
-    /// If there is a repeat end, this contains the repeat count.
+    /// If there is a repeat end, this contains the total number of times that
+    /// the section is played.
     std::optional<int> myRepeatEnd;
     /// If there is a key change, this contains the key and whether it is
     /// minor.
     std::optional<KeySignatureChange> myKeyChange;
     /// Optional rehearsal sign.
     std::optional<std::string> myMarker;
-    /// Optional alternate ending number.
+    /// Optional bit mask of the alternate ending numbers from 1 to 8.
     std::optional<int> myAlternateEnding;
 
     /// One staff per track.

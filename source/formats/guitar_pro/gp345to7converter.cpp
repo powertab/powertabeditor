@@ -437,15 +437,19 @@ convertMasterBars(const Gp::Document &doc, Gp7::Document &gp7_doc)
             master_bar.myKeySig.mySharps = doc.myInitialKey >= 0;
         }
 
+        // Similarly, only the parts of the time signature that changed are
+        // stored.
+        if (prev_master_bar)
+            master_bar.myTimeSig = prev_master_bar->myTimeSig;
+
         if (measure.myTimeSignatureChange)
         {
-            master_bar.myTimeSig.myBeats =
-                measure.myTimeSignatureChange->myNumerator;
-            master_bar.myTimeSig.myBeatValue =
-                measure.myTimeSignatureChange->myDenominator;
+            const auto &change = *measure.myTimeSignatureChange;
+            if (change.myNumerator)
+                master_bar.myTimeSig.myBeats = *change.myNumerator;
+            if (change.myDenominator)
+                master_bar.myTimeSig.myBeatValue = *change.myDenominator;
         }
-        else if (prev_master_bar)
-            master_bar.myTimeSig = prev_master_bar->myTimeSig;
 
         // Initial tempo. Later tempo changes are stored on the beats.
         if (gp7_doc.myMasterBars.empty())

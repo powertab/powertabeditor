@@ -159,6 +159,99 @@ TEST_CASE("Formats/GuitarPro/AlternateEndings")
     REQUIRE(endings[1].getNumbers()[0] == 3);
 }
 
+TEST_CASE("Formats/GuitarPro/AlternateEndingWithMarker")
+{
+    Score score;
+    GuitarProImporter importer;
+    loadTest(importer, "data/alt_endings_marker.gp5", score);
+
+    const System &system = score.getSystems()[0];
+
+    // The second bar has a new time signature, key signature, rehearsal sign,
+    // and alternate ending.
+    auto barlines = system.getBarlines();
+    REQUIRE(barlines.size() == 4);
+    REQUIRE(barlines[1].getTimeSignature().getBeatsPerMeasure() == 9);
+    REQUIRE(barlines[1].getTimeSignature().getBeatValue() == 8);
+    REQUIRE(barlines[1].getKeySignature().getNumAccidentals() == 1);
+    REQUIRE(barlines[1].hasRehearsalSign());
+    REQUIRE(barlines[1].getRehearsalSign().getDescription() == "Chorus");
+    REQUIRE(barlines[2].getBarType() == Barline::RepeatEnd);
+    REQUIRE(barlines[2].getRepeatCount() == 2);
+
+    auto endings = system.getAlternateEndings();
+    REQUIRE(endings.size() == 2);
+    REQUIRE(endings[0].getPosition() == barlines[1].getPosition());
+    REQUIRE(endings[0].getNumbers() == std::vector<int>{ 1 });
+    REQUIRE(endings[1].getPosition() == barlines[2].getPosition());
+    REQUIRE(endings[1].getNumbers() == std::vector<int>{ 2 });
+}
+
+// These are stored differently in the older file versions.
+TEST_CASE("Formats/GuitarPro/RepeatsGp3Gp4")
+{
+    for (const char *filename : { "data/repeats.gp3", "data/repeats.gp4" })
+    {
+        CAPTURE(filename);
+
+        Score score;
+        GuitarProImporter importer;
+        loadTest(importer, filename, score);
+        REQUIRE(score.getSystems().size() == 3);
+
+        {
+            const System &system = score.getSystems()[0];
+            auto barlines = system.getBarlines();
+            REQUIRE(barlines.size() == 5);
+            REQUIRE(barlines[0].getBarType() == Barline::RepeatStart);
+            REQUIRE(barlines[2].getBarType() == Barline::RepeatEnd);
+            REQUIRE(barlines[2].getRepeatCount() == 4);
+            REQUIRE(barlines[3].getBarType() == Barline::RepeatStart);
+
+            // The final ending is also the start of the next section.
+            auto endings = system.getAlternateEndings();
+            REQUIRE(endings.size() == 2);
+            REQUIRE(endings[0].getNumbers() == std::vector<int>{ 1, 2, 3 });
+            REQUIRE(endings[1].getNumbers() == std::vector<int>{ 4 });
+        }
+
+        {
+            const System &system = score.getSystems()[1];
+            auto barlines = system.getBarlines();
+            REQUIRE(barlines.size() == 4);
+            REQUIRE(barlines[1].getBarType() == Barline::RepeatEnd);
+            REQUIRE(barlines[1].getRepeatCount() == 2);
+            REQUIRE(barlines[2].getBarType() == Barline::RepeatStart);
+
+            auto endings = system.getAlternateEndings();
+            REQUIRE(endings.size() == 2);
+            REQUIRE(endings[0].getNumbers() == std::vector<int>{ 1 });
+            REQUIRE(endings[1].getNumbers() == std::vector<int>{ 2 });
+
+            // Only the numerator is changed (6/8 to 3/8).
+            REQUIRE(barlines[0].getTimeSignature().getBeatsPerMeasure() == 3);
+            REQUIRE(barlines[0].getTimeSignature().getBeatValue() == 8);
+            // Only the denominator is changed (3/8 to 3/4).
+            REQUIRE(barlines[1].getTimeSignature().getBeatsPerMeasure() == 3);
+            REQUIRE(barlines[1].getTimeSignature().getBeatValue() == 4);
+        }
+
+        {
+            const System &system = score.getSystems()[2];
+            auto barlines = system.getBarlines();
+            REQUIRE(barlines.size() == 3);
+            REQUIRE(barlines[1].getBarType() == Barline::RepeatEnd);
+            REQUIRE(barlines[1].getRepeatCount() == 4);
+
+            // The ending numbers start again after a new repeat start bar.
+            auto endings = system.getAlternateEndings();
+            REQUIRE(endings.size() == 2);
+            REQUIRE(endings[0].getNumbers() == std::vector<int>{ 1, 2, 3 });
+            REQUIRE(endings[1].getNumbers() == std::vector<int>{ 4 });
+        }
+    }
+}
+
 TEST_CASE("Formats/GuitarPro/Text")
 {
     Score score;
