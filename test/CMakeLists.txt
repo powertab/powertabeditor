@@ -138,6 +138,7 @@ set( data_files
     formats/powertab_old/data/volume_swells.ptb
 
     formats/guitar_pro/data/alt_endings.gp5
+    formats/guitar_pro/data/alt_endings_marker.gp5
     formats/guitar_pro/data/barlines.gp5
     formats/guitar_pro/data/bends.gp5
     formats/guitar_pro/data/directions.gp5
@@ -148,6 +149,8 @@ set( data_files
     formats/guitar_pro/data/notes.gp5
     formats/guitar_pro/data/positions.gp5
     formats/guitar_pro/data/rehearsal_signs.gp5
+    formats/guitar_pro/data/repeats.gp3
+    formats/guitar_pro/data/repeats.gp4
     formats/guitar_pro/data/tempos.gp5
     formats/guitar_pro/data/text.gp5
     formats/guitar_pro/data/time_signatures.gp5
