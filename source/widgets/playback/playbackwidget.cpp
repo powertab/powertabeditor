@@ -58,16 +58,10 @@ percentToString(double zoom)
     return QStringLiteral("%1%2").arg(zoom).arg(locale.percent());
 }
 
-static QString stripTrailingPercent(const QString &text, const QLocale &locale)
-{
-    const QString percent = locale.percent();
-    return text.endsWith(percent) ? text.chopped(percent.size()) : text;
-}
-
 static std::optional<int> parseWholePercent(const QString &text, const QLocale &locale)
 {
     bool ok = false;
-    const int value = locale.toInt(stripTrailingPercent(text, locale), &ok);
+    const int value = locale.toInt(extractPercent(text, locale), &ok);
     return ok ? std::optional<int>(value) : std::nullopt;
 }
 
@@ -119,7 +113,7 @@ public:
 private:
     State validateWholePercent(QString &input, int &pos) const
     {
-        QString number = stripTrailingPercent(input, locale());
+        QString number = extractPercent(input, locale());
         const State state = myIntValidator.validate(number, pos);
 
         const std::optional<int> value = parseWholePercent(input, locale());
