@@ -289,8 +289,7 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
                     // Use MidiOutputDevice::setVolume() so that the volume is
                     // updated when the channel's max volume changes (see
                     // below).
-                    if (myDevice)
-                        myDevice->setVolume(event.getChannel(), event.getVolume());
+                    myDevice->setVolume(event.getChannel(), event.getVolume());
                 }
                 else if (event.isPitchWheel())
                 {
@@ -301,21 +300,14 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
                     initial_pitch_wheel[event.getChannel()] = event.getPitchWheelValue();
                 }
                 else if (!event.isNoteOnOff() && !event.isTempoChange())
-                {
-                    if (myDevice)
-                        myDevice->sendMessage(event.getData());
-                }
+                    myDevice->sendMessage(event.getData());
 
                 continue;
             }
             else
             {
-                if (myDevice)
-                {
-                    for (int i = 0, n = int(initial_pitch_wheel.size()); i < n;
-                         ++i)
-                        myDevice->setPitchBend(i, initial_pitch_wheel[i]);
-                }
+                for (int i = 0, n = int(initial_pitch_wheel.size()); i < n; ++i)
+                    myDevice->setPitchBend(i, initial_pitch_wheel[i]);
 
                 if (allow_count_in)
                 {
@@ -364,11 +356,10 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
             !event.isTrackEnd() &&
             !event.isVolumeChange())
         {
-            if (myDevice)
-                myDevice->sendMessage(event.getData());
+            myDevice->sendMessage(event.getData());
         }
 
-        if (!event.isMetaMessage() && myDevice)
+        if (!event.isMetaMessage())
         {
             const int channel = event.getChannel();
             myDevice->setChannelMaxVolume(channel, myChannelMaxVolumes[channel]);
@@ -411,30 +402,44 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
 }
 
 void
-MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
-                      const MidiPlaybackSettings &initial_settings,
+MidiPlayer::playScore(const MidiPlaybackSettings &initial_settings,
                       const std::shared_ptr<PlaybackRequest> &request)
 {
+    assert(request);
+
     // Acknowledge only after the worker has released the score and cleaned up.
-    Util::ScopeExit acknowledge([&] {
-        if (request)
-            request->acknowledgeCompletion();
-    });
-    if (request && request->isCancellationRequested())
+    Util::ScopeExit acknowledge([&] { request->acknowledgeCompletion(); });
+    if (request->isCancellationRequested())
         return;
+
+    // The device may have become available since the last attempt.
+    if (!myDevice)
+    {
+        myLastAttemptedMidiDevice.reset();
+        updateDeviceSettings();
+    }
+
+    // Playback can't run without a device, so return the UI to its stopped
+    // state. The device is only replaced from this thread's event loop, so it
+    // remains valid until this function returns.
+    if (!myDevice)
+    {
+        emit playbackFinished();
+        return;
+    }
 
     mySeekRequested = false;
     myIsPlaying = true;
     Util::ScopeExit stop_notes([&] {
         myIsPlaying = false;
-        if (myDevice)
-            myDevice->stopAllNotes();
+        myDevice->stopAllNotes();
     });
 
     if (isPlaybackStopped(request.get()))
         return;
 
-    myStartLocation.emplace(start_score_location);
+    const ConstScoreLocation &start_score_location =
+        request->getStartLocation();
     const Score &score = start_score_location.getScore();
 
     MidiFile::LoadOptions options;
@@ -454,8 +459,8 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
     const MidiEventList events = mergeMidiEvents(file);
     const int ticks_per_beat = file.getTicksPerBeat();
 
-    SystemLocation start_location(myStartLocation->getSystemIndex(),
-                                  myStartLocation->getPositionIndex());
+    SystemLocation start_location(start_score_location.getSystemIndex(),
+                                  start_score_location.getPositionIndex());
 
     // Restart the event loop whenever a seek is requested.
     bool allow_count_in = true;
@@ -481,8 +486,7 @@ MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
 
         // Silence anything that was sounding at the old location, and don't
         // repeat the count-in when jumping around mid-playback.
-        if (myDevice)
-            myDevice->stopAllNotes();
+        myDevice->stopAllNotes();
         allow_count_in = false;
     }
 }
@@ -520,6 +524,9 @@ void
 MidiPlayer::playSingleNote(MidiFile &file, const ConstScoreLocation &location,
                            const MidiPlaybackSettings &initial_settings)
 {
+    if (!myDevice)
+        return;
+
     SystemLocation start_location(location.getSystemIndex(),
                                   location.getPositionIndex());
 
@@ -531,8 +538,7 @@ MidiPlayer::playSingleNote(MidiFile &file, const ConstScoreLocation &location,
     playEvents(events, file.getTicksPerBeat(), start_location,
                initial_settings, /* allow_count_in */ false, nullptr,
                nullptr);
-    if (myDevice)
-        myDevice->stopAllNotes();
+    myDevice->stopAllNotes();
 }
 
 void
@@ -571,22 +577,17 @@ MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
         100.0 / myPlaybackSpeed));
 
     // Play the count-in.
-    if (myDevice)
-    {
-        myDevice->setChannelMaxVolume(METRONOME_CHANNEL,
-                                      Midi::MAX_MIDI_CHANNEL_VOLUME);
-    }
+    myDevice->setChannelMaxVolume(METRONOME_CHANNEL,
+                                  Midi::MAX_MIDI_CHANNEL_VOLUME);
 
     for (int i = 0; i < time_sig.getNumPulses(); ++i)
     {
         if (isPlaybackStopped(request))
             return;
 
-        if (myDevice)
-            myDevice->playNote(METRONOME_CHANNEL, preset, velocity);
+        myDevice->playNote(METRONOME_CHANNEL, preset, velocity);
         std::this_thread::sleep_for(tick_duration);
-        if (myDevice)
-            myDevice->stopNote(METRONOME_CHANNEL, preset);
+        myDevice->stopNote(METRONOME_CHANNEL, preset);
     }
 }
 

@@ -708,7 +708,7 @@ void PowerTabEditor::startStopPlayback(bool from_measure_start)
             {
                 if (!request->claim())
                     return;
-                myMidiPlayer->playScore(location, initial_settings, request);
+                myMidiPlayer->playScore(initial_settings, request);
             },
             Qt::QueuedConnection);
     }
@@ -4312,11 +4312,7 @@ void PowerTabEditor::stopPlayback()
     assert(myIsPlaying);
     assert(myCurrentPlaybackRequest);
 
-    // Use the location captured on the UI thread when Play was pressed,
-    // not MidiPlayer::getStartLocation() - that's only set once the MIDI
-    // worker has actually claimed and started this request, and reading
-    // it before then is either stale (a previous request's value) or
-    // unset.
+    // Copy the start location, since stopping clears the current request.
     const ConstScoreLocation start_location =
         myCurrentPlaybackRequest->getStartLocation();
     startStopPlayback();

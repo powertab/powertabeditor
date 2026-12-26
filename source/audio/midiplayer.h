@@ -93,10 +93,8 @@ public:
     bool isCompletionAcknowledged() const;
     void waitForCompletion() const;
 
-    /// The location captured by the UI thread when this request was
-    /// registered. Used to restore the caret on Stop without reading back
-    /// MidiPlayer's own start location, which may be unset or stale if
-    /// read before the worker has claimed this request.
+    /// The location where playback starts, captured by the UI thread when
+    /// this request was registered. Also used to restore the caret on Stop.
     const ConstScoreLocation &getStartLocation() const
     {
         return myStartLocation;
@@ -124,12 +122,6 @@ public:
     MidiPlayer(SettingsManager &settings_manager);
     ~MidiPlayer();
 
-    /// Location where playback began. Only valid after calling playScore().
-    const ConstScoreLocation &getStartLocation() const
-    {
-        return *myStartLocation;
-    }
-
     /// Stops playback from outside the MIDI thread. A supplied request must
     /// already have been claimed by the worker. Waits until that request has
     /// released the score and finished device cleanup. The caller cancels
@@ -150,22 +142,27 @@ public:
     /// attempt has been made yet) and the newly-read API/port. True if
     /// there is no prior attempt, or if either setting differs from it.
     /// Pure, and independent of whether a device currently exists - a
-    /// pair that previously failed to initialize is not retried again
-    /// until it changes.
+    /// settings change that leaves the pair as is doesn't retry one that
+    /// previously failed to initialize.
     static bool midiDeviceSettingsChanged(
         const std::optional<std::pair<std::string, std::string>> &last_attempted,
         const std::string &new_api, const std::string &new_port);
 
 public slots:
     void init();
-    /// `request` has already been claimed by the caller; its completion is
+    /// Plays the score from the request's start location. `request` must
+    /// already have been claimed by the caller; its completion is
     /// acknowledged, and device cleanup performed, from this call's own
     /// exit path (on the MIDI thread) regardless of how it ends. A request
     /// already canceled by the time this runs exits immediately, before
     /// touching the score or device, and still acknowledges completion.
-    void playScore(const ConstScoreLocation &start_score_location,
-                   const MidiPlaybackSettings &initial_settings,
+    ///
+    /// If there is no output device, initialization is retried once in case
+    /// the device has since become available. If that fails, the error is
+    /// reported and playback finishes without playing anything.
+    void playScore(const MidiPlaybackSettings &initial_settings,
                    const std::shared_ptr<PlaybackRequest> &request);
+    /// Does nothing if there is no output device.
     void playSingleNote(MidiFile &midi_data,
                         const ConstScoreLocation &start_location,
                         const MidiPlaybackSettings &initial_settings);
@@ -232,8 +229,6 @@ private:
     std::atomic<bool> myIsPlaying = false;
     /// The current playback speed (percent).
     std::atomic<int> myPlaybackSpeed = 100;
-    /// Location where playback began.
-    std::optional<ConstScoreLocation> myStartLocation;
 
     /// Set when a seek has been requested; polled by the playback loop.
     std::atomic<bool> mySeekRequested = false;

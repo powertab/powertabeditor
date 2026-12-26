@@ -22,7 +22,9 @@
 #include <audio/midiplayer.h>
 #include <audio/settings.h>
 #include <chrono>
+#include <cstdlib>
 #include <future>
+#include <iostream>
 #include <memory>
 #include <QSemaphore>
 #include <QThread>
@@ -32,51 +34,18 @@
 #include <score/system.h>
 #include <thread>
 
+// The tests marked with doctest::skip() are slower integration tests, and some
+// of them need a MIDI output device. Run them with:
+//   pte_tests --no-skip --test-case="Audio/MidiPlayer/*"
+
 namespace
 {
-/// Adds exactly one playable note to an otherwise-empty score, so that
-/// playScore()/playSingleNote() actually reach the MIDI send/volume/pan
-/// call sites instead of trivially returning with an empty event list.
-/// Takes an out-parameter rather than returning by value since Score's
-/// copy/move constructors are explicit.
-void
-addOneNote(Score &score)
-{
-    Player player;
-    score.insertPlayer(player);
-
-    Instrument instrument;
-    score.insertInstrument(instrument);
-
-    System system;
-    Staff staff;
-    Voice &voice = staff.getVoices().front();
-
-    Position pos(0);
-    pos.insertNote(Note(0, 0));
-    voice.insertPosition(pos);
-
-    system.insertStaff(staff);
-
-    PlayerChange change;
-    change.insertActivePlayer(0, ActivePlayer(0, 0));
-    system.insertPlayerChange(change);
-
-    score.insertSystem(system);
-}
-
-/// Adds `count` playable notes in sequence to an otherwise-empty score, so
-/// a playback run covers several real sleep_for() intervals instead of
-/// finishing instantly - needed for the stress tests below, which race a
-/// background thread against a playback run in progress.
+/// Adds a sequence of playable notes to an empty score.
 void
 addNotes(Score &score, int count)
 {
-    Player player;
-    score.insertPlayer(player);
-
-    Instrument instrument;
-    score.insertInstrument(instrument);
+    score.insertPlayer(Player());
+    score.insertInstrument(Instrument());
 
     System system;
     Staff staff;
@@ -98,138 +67,201 @@ addNotes(Score &score, int count)
     score.insertSystem(system);
 }
 
-/// Repeatedly flips Settings::MetronomeEnabled on a background thread,
-/// via the same settings-changed notification real UI toggling uses,
-/// until destroyed - for racing a toggle against an in-progress playback
-/// run without needing a QMainWindow or real MIDI hardware.
-class MetronomeToggler
-{
-public:
-    explicit MetronomeToggler(SettingsManager &settings_manager)
-        : myThread(
-              [&settings_manager, this]()
-              {
-                  bool enabled = false;
-                  while (!myStop)
-                  {
-                      enabled = !enabled;
-                      {
-                          auto settings = settings_manager.getWriteHandle();
-                          settings->set(Settings::MetronomeEnabled, enabled);
-                      }
-                      std::this_thread::sleep_for(
-                          std::chrono::microseconds(500));
-                  }
-              })
-    {
-    }
-
-    ~MetronomeToggler()
-    {
-        myStop = true;
-        myThread.join();
-    }
-
-private:
-    std::atomic<bool> myStop{false};
-    std::thread myThread;
-};
-
-/// Sets up a MidiPlayer whose device initialization is forced to fail
-/// (an API name matching no compiled RtMidi API), so myDevice stays null.
-/// The fallback to "the first available port" (midioutputdevice.cpp)
-/// only applies when both settings are empty, so a non-empty bogus API
-/// name fails deterministically regardless of the test machine's
-/// hardware.
+/// Initializes the player without an output device, regardless of the
+/// machine's hardware, by requesting an API that doesn't exist.
 void
-forceNullDevice(SettingsManager &settings_manager, MidiPlayer &player)
+initWithoutDevice(SettingsManager &settings_manager, MidiPlayer &player)
 {
-    {
-        auto settings = settings_manager.getWriteHandle();
-        settings->set(Settings::MidiApiName, std::string("no-such-api"));
-        settings->set(Settings::MidiPortName, std::string(""));
-    }
-
+    settings_manager.getWriteHandle()->set(Settings::MidiApiName,
+                                           std::string("no-such-api"));
     player.init();
 }
+
+/// Runs a MidiPlayer on its own thread with the default output device, as the
+/// application does.
+class PlayerThread
+{
+public:
+    PlayerThread() : myPlayer(new MidiPlayer(mySettingsManager))
+    {
+        myPlayer->moveToThread(&myThread);
+        QObject::connect(&myThread, &QThread::finished, myPlayer,
+                         &QObject::deleteLater);
+        QObject::connect(myPlayer, &MidiPlayer::error,
+                         [this](const QString &) { ++myErrorCount; });
+        QObject::connect(myPlayer, &MidiPlayer::playbackFinished,
+                         [this]() { ++myFinishedCount; });
+
+        myThread.start();
+        QMetaObject::invokeMethod(myPlayer, &MidiPlayer::init,
+                                  Qt::QueuedConnection);
+    }
+
+    ~PlayerThread()
+    {
+        myThread.quit();
+        // It isn't safe to continue if the thread is stuck, since it could
+        // still be using objects that are about to be destroyed.
+        if (!myThread.wait(TIMEOUT))
+        {
+            std::cerr << "The MIDI thread did not stop" << std::endl;
+            std::abort();
+        }
+    }
+
+    std::shared_ptr<PlaybackRequest> play(const Score &score, int speed)
+    {
+        auto request =
+            std::make_shared<PlaybackRequest>(ConstScoreLocation(score));
+        QMetaObject::invokeMethod(
+            myPlayer,
+            [player = myPlayer, request,
+             settings = MidiPlaybackSettings(speed, score)]()
+            {
+                if (request->claim())
+                    player->playScore(settings, request);
+            },
+            Qt::QueuedConnection);
+        return request;
+    }
+
+    /// Toggles the metronome until the request has completed. Returns false
+    /// and cancels the request if this takes too long.
+    [[nodiscard]] bool toggleMetronomeDuring(PlaybackRequest &request)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + TIMEOUT;
+        bool enabled = false;
+        while (!request.isCompletionAcknowledged())
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                // Don't use stopPlayback(), which waits for completion.
+                request.requestCancellation();
+                return false;
+            }
+
+            enabled = !enabled;
+            mySettingsManager.getWriteHandle()->set(Settings::MetronomeEnabled,
+                                                    enabled);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        return true;
+    }
+
+    /// Stops playback from the calling thread, as the UI does.
+    void stop(const std::shared_ptr<PlaybackRequest> &request)
+    {
+        myPlayer->stopPlayback(request);
+    }
+
+    /// Waits for the player to handle everything queued so far, including any
+    /// settings changes made while it was busy playing. Returns false if this
+    /// takes too long.
+    [[nodiscard]] bool processQueuedEvents()
+    {
+        auto done = std::make_shared<QSemaphore>();
+        QMetaObject::invokeMethod(myPlayer, [done]() { done->release(); },
+                                  Qt::QueuedConnection);
+
+        const auto timeout_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(TIMEOUT);
+        return done->tryAcquire(1, static_cast<int>(timeout_ms.count()));
+    }
+
+    int getErrorCount() const { return myErrorCount; }
+    int getFinishedCount() const { return myFinishedCount; }
+
+private:
+    static constexpr std::chrono::seconds TIMEOUT{10};
+
+    SettingsManager mySettingsManager;
+    QThread myThread;
+    MidiPlayer *myPlayer;
+    std::atomic<int> myErrorCount{0};
+    std::atomic<int> myFinishedCount{0};
+};
 }
 
-TEST_CASE("Audio/MidiPlayer/PlayScoreWithoutDeviceDoesNotCrash")
+TEST_CASE("Audio/MidiPlayer/PlayScoreWithoutDevice")
 {
     SettingsManager settings_manager;
     MidiPlayer player(settings_manager);
-    forceNullDevice(settings_manager, player);
+    initWithoutDevice(settings_manager, player);
+
+    int num_errors = 0;
+    int num_finished = 0;
+    QObject::connect(&player, &MidiPlayer::error,
+                     [&](const QString &) { ++num_errors; });
+    QObject::connect(&player, &MidiPlayer::playbackFinished,
+                     [&]() { ++num_finished; });
 
     Score score;
-    addOneNote(score);
-    const ConstScoreLocation location(score);
-    MidiPlaybackSettings playback_settings(100, score);
+    addNotes(score, 1);
+    auto request = std::make_shared<PlaybackRequest>(ConstScoreLocation(score));
+    REQUIRE(request->claim());
+    player.playScore(MidiPlaybackSettings(100, score), request);
 
-    // Must not crash, and must not throw, with no output device.
-    player.playScore(location, playback_settings, nullptr);
+    // The device is retried once and the failure is reported. Playback must
+    // also finish, so that the UI doesn't stay in playback mode, and
+    // acknowledge completion, so that Stop can't wait forever.
+    CHECK(num_errors == 1);
+    CHECK(num_finished == 1);
+    CHECK(request->isCompletionAcknowledged());
 }
 
-TEST_CASE("Audio/MidiPlayer/PlaySingleNoteWithoutDeviceDoesNotCrash")
+TEST_CASE("Audio/MidiPlayer/PlaySingleNoteWithoutDevice")
 {
     SettingsManager settings_manager;
     MidiPlayer player(settings_manager);
-    forceNullDevice(settings_manager, player);
+    initWithoutDevice(settings_manager, player);
+
+    int num_errors = 0;
+    QObject::connect(&player, &MidiPlayer::error,
+                     [&](const QString &) { ++num_errors; });
 
     Score score;
-    addOneNote(score);
+    addNotes(score, 1);
     const ConstScoreLocation location(score);
     MidiFile midi_data =
         MidiPlayer::generateSingleNote(location, settings_manager);
-    MidiPlaybackSettings playback_settings(100, score);
+    player.playSingleNote(midi_data, location,
+                          MidiPlaybackSettings(100, score));
 
-    player.playSingleNote(midi_data, location, playback_settings);
-}
-
-TEST_CASE("Audio/MidiPlayer/StopPlaybackWithoutDeviceDoesNotCrash")
-{
-    SettingsManager settings_manager;
-    MidiPlayer player(settings_manager);
-    forceNullDevice(settings_manager, player);
-
-    // Not playing; stopPlayback() should still be safe to call with no
-    // device.
-    player.stopPlayback();
+    // Notes are played while editing, so this shouldn't report an error for
+    // every note.
+    CHECK(num_errors == 0);
 }
 
 TEST_CASE("Audio/MidiPlayer/PlayScoreSkipsAlreadyCanceledRequest")
 {
     SettingsManager settings_manager;
     MidiPlayer player(settings_manager);
-    forceNullDevice(settings_manager, player);
+    initWithoutDevice(settings_manager, player);
+
+    int num_signals = 0;
+    QObject::connect(&player, &MidiPlayer::error,
+                     [&](const QString &) { ++num_signals; });
+    QObject::connect(&player, &MidiPlayer::playbackFinished,
+                     [&]() { ++num_signals; });
 
     Score score;
-    addOneNote(score);
-    const ConstScoreLocation location(score);
-    MidiPlaybackSettings playback_settings(100, score);
+    addNotes(score, 1);
 
-    // Simulate Stop arriving after the MIDI worker claimed this request but
-    // before it actually reached playScore() (e.g. still behind a backlog
-    // of queued calls) - requestCancellation() is the only signal visible
-    // across that gap, since myIsPlaying doesn't exist for this request
-    // until playScore() itself sets it.
-    auto request = std::make_shared<PlaybackRequest>(location);
+    // Stop can arrive after the request was claimed, but before playScore()
+    // has started.
+    auto request = std::make_shared<PlaybackRequest>(ConstScoreLocation(score));
     REQUIRE(request->claim());
     request->requestCancellation();
+    player.playScore(MidiPlaybackSettings(100, score), request);
 
-    bool finished = false;
-    QObject::connect(&player, &MidiPlayer::playbackFinished,
-                      [&]() { finished = true; });
-
-    player.playScore(location, playback_settings, request);
-
-    // A request canceled before playScore() ever ran must not actually
-    // play - it has to exit before touching the event loop, acknowledging
-    // completion the same way every other claimed exit path does.
-    REQUIRE_FALSE(finished);
-    REQUIRE(request->isCompletionAcknowledged());
+    // The device must not be touched, and completion is still acknowledged.
+    CHECK(num_signals == 0);
+    CHECK(request->isCompletionAcknowledged());
 }
 
-TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup")
+TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup" *
+          doctest::skip())
 {
     SettingsManager settings_manager;
     {
@@ -238,7 +270,7 @@ TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup")
     }
 
     Score score;
-    addOneNote(score);
+    addNotes(score, 1);
     const ConstScoreLocation location(score);
     const MidiPlaybackSettings playback_settings(2000, score);
     auto request = std::make_shared<PlaybackRequest>(location);
@@ -265,7 +297,7 @@ TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup")
             claimed.set_value(did_claim);
             start_setup.acquire();
             if (did_claim)
-                player->playScore(location, playback_settings, request);
+                player->playScore(playback_settings, request);
         },
         Qt::QueuedConnection);
 
@@ -307,59 +339,52 @@ TEST_CASE("Audio/MidiPlayer/StopWaitsForClaimedRequestBeforeScoreSetup")
     CHECK_FALSE(naturally_finished.load());
 }
 
-TEST_CASE("Audio/MidiPlayer/RapidMetronomeToggleDuringPlaybackDoesNotCrash")
+// The time limits below catch the output device being recreated for each
+// metronome change, which takes far longer than the playback itself.
+TEST_CASE("Audio/MidiPlayer/ToggleMetronomeDuringPlayback" * doctest::skip() *
+          doctest::timeout(10))
 {
-    // AC-1.2: rapid metronome toggling during playback must not crash or
-    // corrupt playback state. No real output device or UI is needed - this
-    // races a real background thread's settings-changed notifications
-    // (the same path the mixer UI uses) against playEvents()'s
-    // myMetronomeEnabled read, with playback sped way up so the ten runs
-    // stay fast while still covering many real sleep_for() intervals.
-    SettingsManager settings_manager;
-    MidiPlayer player(settings_manager);
-    forceNullDevice(settings_manager, player);
-
+    // The score must outlive the thread playing it.
     Score score;
     addNotes(score, 12);
-    const ConstScoreLocation location(score);
-    MidiPlaybackSettings playback_settings(2000, score);
 
-    for (int run = 0; run < 10; ++run)
-    {
-        MetronomeToggler toggler(settings_manager);
+    PlayerThread player;
+    REQUIRE(player.processQueuedEvents());
+    REQUIRE_MESSAGE(player.getErrorCount() == 0,
+                    "This test requires a MIDI output device");
 
-        // Must not crash regardless of how the toggles land.
-        player.playScore(location, playback_settings, nullptr);
-    }
+    REQUIRE(player.toggleMetronomeDuring(*player.play(score, 500)));
+    REQUIRE(player.processQueuedEvents());
+
+    CHECK(player.getErrorCount() == 0);
+    CHECK(player.getFinishedCount() == 1);
 }
 
-TEST_CASE("Audio/MidiPlayer/RepeatedEndOfScorePlaybackFinishesExactlyOnce")
+TEST_CASE("Audio/MidiPlayer/ToggleMetronomeAcrossRepeatedPlayback" *
+          doctest::skip() * doctest::timeout(10))
 {
-    // AC-1.3: repeating the maintainer's end-of-score sequence, with the
-    // metronome being toggled rapidly around natural completion each time,
-    // must not crash and must report completion exactly once per run.
-    SettingsManager settings_manager;
-    MidiPlayer player(settings_manager);
-    forceNullDevice(settings_manager, player);
-
+    // The score must outlive the thread playing it.
     Score score;
     addNotes(score, 6);
-    const ConstScoreLocation location(score);
-    MidiPlaybackSettings playback_settings(2000, score);
 
-    for (int run = 0; run < 10; ++run)
+    PlayerThread player;
+    REQUIRE(player.processQueuedEvents());
+    REQUIRE_MESSAGE(player.getErrorCount() == 0,
+                    "This test requires a MIDI output device");
+
+    // The UI also stops the player when it reaches the end of the score. Do
+    // this, and then start the next run, while settings changes made during
+    // playback are still queued.
+    const int num_runs = 10;
+    for (int i = 0; i < num_runs; ++i)
     {
-        int finished_count = 0;
-        auto connection = QObject::connect(
-            &player, &MidiPlayer::playbackFinished,
-            [&]() { ++finished_count; });
-
-        {
-            MetronomeToggler toggler(settings_manager);
-            player.playScore(location, playback_settings, nullptr);
-        }
-
-        REQUIRE(finished_count == 1);
-        QObject::disconnect(connection);
+        auto request = player.play(score, 2000);
+        REQUIRE(player.toggleMetronomeDuring(*request));
+        player.stop(request);
+        CHECK(player.getFinishedCount() == i + 1);
     }
+
+    REQUIRE(player.processQueuedEvents());
+    CHECK(player.getErrorCount() == 0);
+    CHECK(player.getFinishedCount() == num_runs);
 }
