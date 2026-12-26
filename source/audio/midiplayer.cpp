@@ -37,6 +37,56 @@ static const int METRONOME_CHANNEL = 9;
 
 using DurationType = std::chrono::duration<int, std::micro>;
 
+PlaybackRequest::PlaybackRequest(const ConstScoreLocation &start_location)
+    : myStartLocation(start_location), myState(State::Pending)
+{
+}
+
+bool
+PlaybackRequest::claim()
+{
+    State expected = State::Pending;
+    return myState.compare_exchange_strong(expected, State::Claimed);
+}
+
+bool
+PlaybackRequest::cancelIfPending()
+{
+    State expected = State::Pending;
+    return myState.compare_exchange_strong(expected, State::Canceled);
+}
+
+void
+PlaybackRequest::requestCancellation()
+{
+    myCancellationRequested = true;
+}
+
+bool
+PlaybackRequest::isCancellationRequested() const
+{
+    return myCancellationRequested;
+}
+
+void
+PlaybackRequest::acknowledgeCompletion()
+{
+    myCompletionAcknowledged = true;
+    myCompletionAcknowledged.notify_all();
+}
+
+bool
+PlaybackRequest::isCompletionAcknowledged() const
+{
+    return myCompletionAcknowledged;
+}
+
+void
+PlaybackRequest::waitForCompletion() const
+{
+    myCompletionAcknowledged.wait(false);
+}
+
 MidiPlayer::MidiPlayer(SettingsManager &settings_manager)
     : mySettingsManager(settings_manager)
 {
@@ -48,7 +98,12 @@ MidiPlayer::MidiPlayer(SettingsManager &settings_manager)
             QMetaObject::invokeMethod(this, &MidiPlayer::updateLiveSettings,
                                       Qt::DirectConnection);
 
-            // Add a queued event to update the device settings.
+            // Add a queued event to check whether the MIDI API/port changed
+            // and, if so, tear down and recreate the output device. This is
+            // a full RtMidi device teardown/recreate, not a lightweight
+            // update - updateDeviceSettings() guards it with a comparison
+            // against the last-attempted settings so an unrelated change
+            // (e.g. toggling the metronome) doesn't trigger it.
             QMetaObject::invokeMethod(this, &MidiPlayer::updateDeviceSettings);
         });
 }
@@ -74,6 +129,18 @@ MidiPlayer::init()
     updateDeviceSettings();
 }
 
+bool
+MidiPlayer::midiDeviceSettingsChanged(
+    const std::optional<std::pair<std::string, std::string>> &last_attempted,
+    const std::string &new_api, const std::string &new_port)
+{
+    if (!last_attempted)
+        return true;
+
+    return last_attempted->first != new_api ||
+           last_attempted->second != new_port;
+}
+
 void
 MidiPlayer::updateDeviceSettings()
 {
@@ -85,6 +152,11 @@ MidiPlayer::updateDeviceSettings()
         api = settings->get(Settings::MidiApiName);
         port = settings->get(Settings::MidiPortName);
     }
+
+    if (!midiDeviceSettingsChanged(myLastAttemptedMidiDevice, api, port))
+        return;
+
+    myLastAttemptedMidiDevice = std::make_pair(api, port);
 
     // Initialize RtMidi and set the port.
     myDevice = std::make_unique<MidiOutputDevice>();
@@ -169,11 +241,18 @@ mergeMidiEvents(MidiFile &file)
     return events;
 }
 
+bool
+MidiPlayer::isPlaybackStopped(const PlaybackRequest *request) const
+{
+    return !myIsPlaying || (request && request->isCancellationRequested());
+}
+
 MidiPlayer::PlaybackResult
 MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
-                       const SystemLocation &start_location,
-                       const MidiPlaybackSettings &initial_settings,
-                       bool allow_count_in, const Score *score)
+                      const SystemLocation &start_location,
+                      const MidiPlaybackSettings &initial_settings,
+                      bool allow_count_in, const Score *score,
+                      const PlaybackRequest *request)
 {
     setPlaybackSettings(initial_settings);
 
@@ -187,7 +266,7 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
 
     for (const MidiEvent &event : events)
     {
-        if (!myIsPlaying)
+        if (isPlaybackStopped(request))
             return PlaybackResult::Stopped;
 
         // A seek was requested, so restart the loop from the new location.
@@ -231,7 +310,12 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
                     myDevice->setPitchBend(i, initial_pitch_wheel[i]);
 
                 if (allow_count_in)
-                    performCountIn(*score, event.getLocation(), beat_duration);
+                {
+                    performCountIn(*score, event.getLocation(), beat_duration,
+                                   request);
+                    if (isPlaybackStopped(request))
+                        return PlaybackResult::Stopped;
+                }
 
                 started = true;
             }
@@ -257,6 +341,9 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
 
         if (sleep_duration.count() != 0)
             std::this_thread::sleep_for(sleep_duration);
+
+        if (isPlaybackStopped(request))
+            return PlaybackResult::Stopped;
 
         // Don't play metronome events if the metronome is disabled.
         // Tempo change events also don't need to be sent since they are
@@ -310,49 +397,83 @@ MidiPlayer::playEvents(const MidiEventList &events, int ticks_per_beat,
         clock_drift += actual_duration - sleep_duration;
     }
 
-    return PlaybackResult::Finished;
+    return isPlaybackStopped(request) ? PlaybackResult::Stopped
+                                      : PlaybackResult::Finished;
 }
 
 void
-MidiPlayer::playScore(const ConstScoreLocation &start_score_location,
-                      const MidiPlaybackSettings &initial_settings)
+MidiPlayer::playScore(const MidiPlaybackSettings &initial_settings,
+                      const std::shared_ptr<PlaybackRequest> &request)
 {
-    myStartLocation.emplace(start_score_location);
+    assert(request);
+
+    // Acknowledge only after the worker has released the score and cleaned up.
+    Util::ScopeExit acknowledge([&] { request->acknowledgeCompletion(); });
+    if (request->isCancellationRequested())
+        return;
+
+    // The device may have become available since the last attempt.
+    if (!myDevice)
+    {
+        myLastAttemptedMidiDevice.reset();
+        updateDeviceSettings();
+    }
+
+    // Playback can't run without a device, so return the UI to its stopped
+    // state. The device is only replaced from this thread's event loop, so it
+    // remains valid until this function returns.
+    if (!myDevice)
+    {
+        emit playbackFinished();
+        return;
+    }
+
+    mySeekRequested = false;
+    myIsPlaying = true;
+    Util::ScopeExit stop_notes([&] {
+        myIsPlaying = false;
+        myDevice->stopAllNotes();
+    });
+
+    if (isPlaybackStopped(request.get()))
+        return;
+
+    const ConstScoreLocation &start_score_location =
+        request->getStartLocation();
     const Score &score = start_score_location.getScore();
 
     MidiFile::LoadOptions options;
     options.myEnableMetronome = true;
     options.myRecordPositionChanges = true;
     loadMidiSettings(mySettingsManager, options);
+    if (isPlaybackStopped(request.get()))
+        return;
 
     MidiFile file;
     file.load(score, options);
+    if (isPlaybackStopped(request.get()))
+        return;
 
     // The events can only be merged once, since doing so converts the file's
     // tracks to absolute ticks.
     const MidiEventList events = mergeMidiEvents(file);
     const int ticks_per_beat = file.getTicksPerBeat();
 
-    SystemLocation start_location(myStartLocation->getSystemIndex(),
-                                  myStartLocation->getPositionIndex());
-
-    // Keep myIsPlaying set for the whole session so that stopPlayback() can't
-    // miss the window in between seeks.
-    mySeekRequested = false;
-    myIsPlaying = true;
-    Util::ScopeExit on_exit([&]() { myIsPlaying = false; });
+    SystemLocation start_location(start_score_location.getSystemIndex(),
+                                  start_score_location.getPositionIndex());
 
     // Restart the event loop whenever a seek is requested.
     bool allow_count_in = true;
-    while (true)
+    while (!isPlaybackStopped(request.get()))
     {
         const PlaybackResult result =
             playEvents(events, ticks_per_beat, start_location,
-                       initial_settings, allow_count_in, &score);
+                       initial_settings, allow_count_in, &score, request.get());
 
         if (result != PlaybackResult::Seek)
         {
-            if (result == PlaybackResult::Finished)
+            if (result == PlaybackResult::Finished &&
+                !isPlaybackStopped(request.get()))
                 emit playbackFinished();
             break;
         }
@@ -403,6 +524,9 @@ void
 MidiPlayer::playSingleNote(MidiFile &file, const ConstScoreLocation &location,
                            const MidiPlaybackSettings &initial_settings)
 {
+    if (!myDevice)
+        return;
+
     SystemLocation start_location(location.getSystemIndex(),
                                   location.getPositionIndex());
 
@@ -412,13 +536,15 @@ MidiPlayer::playSingleNote(MidiFile &file, const ConstScoreLocation &location,
     Util::ScopeExit on_exit([&]() { myIsPlaying = false; });
 
     playEvents(events, file.getTicksPerBeat(), start_location,
-               initial_settings, /* allow_count_in */ false, nullptr);
+               initial_settings, /* allow_count_in */ false, nullptr,
+               nullptr);
     myDevice->stopAllNotes();
 }
 
 void
 MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
-                           Midi::Tempo beat_duration)
+                          Midi::Tempo beat_duration,
+                          const PlaybackRequest *request)
 {
     // Load preferences.
     uint8_t velocity;
@@ -452,11 +578,11 @@ MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
 
     // Play the count-in.
     myDevice->setChannelMaxVolume(METRONOME_CHANNEL,
-                               Midi::MAX_MIDI_CHANNEL_VOLUME);
+                                  Midi::MAX_MIDI_CHANNEL_VOLUME);
 
     for (int i = 0; i < time_sig.getNumPulses(); ++i)
     {
-        if (!myIsPlaying)
+        if (isPlaybackStopped(request))
             return;
 
         myDevice->playNote(METRONOME_CHANNEL, preset, velocity);
@@ -465,20 +591,25 @@ MidiPlayer::performCountIn(const Score &score, const SystemLocation &location,
     }
 }
 
-void MidiPlayer::stopPlayback()
+void MidiPlayer::stopPlayback(const std::shared_ptr<PlaybackRequest> &request)
 {
     // Discard any pending seek so it can't restart the loop.
     mySeekRequested = false;
 
-    if (myIsPlaying)
+    if (request)
     {
-        myIsPlaying = false;
-        // Wait for playback to actually finish.
+        // A claimed request can still be preparing the score before its
+        // playing flag is set. Its acknowledgement is the lifetime barrier.
+        request->requestCancellation();
+        request->waitForCompletion();
+        return;
+    }
+
+    if (myIsPlaying.exchange(false))
+    {
         QMetaObject::invokeMethod(
             this, []() { /* Do nothing */ }, Qt::BlockingQueuedConnection);
     }
-
-    myDevice->stopAllNotes();
 }
 
 void
