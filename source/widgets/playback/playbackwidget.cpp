@@ -314,7 +314,8 @@ PlaybackWidget::setupSpeedComboBox(int initial_speed)
         ui->speedComboBox->addItem(percentToString(speed));
 
     myPlaybackSpeed = initial_speed;
-    ui->speedComboBox->setCurrentText(percentToString(initial_speed));
+    ui->speedComboBox->setCurrentIndex(
+        ui->speedComboBox->findText(percentToString(initial_speed)));
 
     ui->speedComboBox->setStyleSheet(
         QStringLiteral("QComboBox[acceptableInput=false] { color: red; }"));
@@ -333,7 +334,16 @@ PlaybackWidget::setupSpeedComboBox(int initial_speed)
 
     auto commit = [this, validator](const QString &text) {
         const std::optional<int> speed = parseWholePercent(text, validator->locale());
-        if (!speed || *speed == myPlaybackSpeed)
+        if (!speed)
+            return;
+
+        // The arrow keys and mouse wheel step from the current index, so keep it
+        // in sync when a preset is typed.
+        const int index = ui->speedComboBox->findText(percentToString(*speed));
+        if (index >= 0)
+            ui->speedComboBox->setCurrentIndex(index);
+
+        if (*speed == myPlaybackSpeed)
             return;
 
         myPlaybackSpeed = *speed;
