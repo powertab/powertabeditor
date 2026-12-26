@@ -25,10 +25,13 @@
 #include <widgets/common.h>
 
 #include <algorithm>
+#include <functional>
+#include <optional>
 #include <string>
 
 #include <QAction>
 #include <QButtonGroup>
+#include <QLineEdit>
 
 static QString getShortcutHint(const QAction &action)
 {
@@ -55,16 +58,38 @@ percentToString(double zoom)
     return QStringLiteral("%1%2").arg(zoom).arg(locale.percent());
 }
 
+static std::optional<int> parseWholePercent(const QString &text, const QLocale &locale)
+{
+    bool ok = false;
+    const int value = locale.toInt(extractPercent(text, locale), &ok);
+    return ok ? std::optional<int>(value) : std::nullopt;
+}
+
 class PercentageValidator : public QValidator
 {
 public:
-    PercentageValidator(QObject *parent)
-        : QValidator(parent), myNumberValidator(1, 500, 2)
+    PercentageValidator(int min, int max, QObject *parent)
+        : QValidator(parent),
+          myMin(min),
+          myMax(max),
+          myNumberValidator(1, 500, 2),
+          myIntValidator(min, max)
     {
+    }
+
+    /// Whole percentages only; fixup() clamps out-of-range text or restores the fallback.
+    PercentageValidator(int min, int max, std::function<int()> fallback, QObject *parent)
+        : PercentageValidator(min, max, parent)
+    {
+        myFallback = std::move(fallback);
+        myIntValidator.setLocale(locale());
     }
 
     State validate(QString &input, int &pos) const override
     {
+        if (myFallback)
+            return validateWholePercent(input, pos);
+
         QString number = extractPercent(input, locale());
         auto state = myNumberValidator.validate(number, pos);
 
@@ -72,13 +97,35 @@ public:
         // value.
         QLocale locale;
         double percent = locale.toDouble(number);
-        parent()->setProperty("acceptableInput",
-                              (percent >= ViewOptions::MIN_ZOOM && percent <= ViewOptions::MAX_ZOOM));
+        parent()->setProperty("acceptableInput", (percent >= myMin && percent <= myMax));
         return state;
     }
 
+    void fixup(QString &input) const override
+    {
+        if (!myFallback)
+            return;
+
+        const std::optional<int> value = parseWholePercent(input, locale());
+        input = percentToString(value ? std::clamp(*value, myMin, myMax) : myFallback());
+    }
+
 private:
+    State validateWholePercent(QString &input, int &pos) const
+    {
+        QString number = extractPercent(input, locale());
+        const State state = myIntValidator.validate(number, pos);
+
+        const std::optional<int> value = parseWholePercent(input, locale());
+        parent()->setProperty("acceptableInput", value && *value >= myMin && *value <= myMax);
+        return state;
+    }
+
+    const int myMin;
+    const int myMax;
+    std::function<int()> myFallback;
     QDoubleValidator myNumberValidator;
+    QIntValidator myIntValidator;
 };
 
 PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
@@ -98,11 +145,6 @@ PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
     myVoices->addButton(ui->voice2Button, 1);
     Q_ASSERT(myVoices->buttons().length() == Staff::NUM_VOICES);
     ui->voice1Button->setChecked(true);
-
-    ui->speedSpinner->setMinimum(50);
-    ui->speedSpinner->setMaximum(125);
-    ui->speedSpinner->setSuffix(QStringLiteral("%"));
-    ui->speedSpinner->setValue(100);
 
     ui->rewindToStartButton->setIcon(
         style()->standardIcon(QStyle::SP_MediaSkipBackward));
@@ -144,8 +186,6 @@ PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
     });
 
     connect(myVoices, &QButtonGroup::idClicked, this, &PlaybackWidget::activeVoiceChanged);
-    connect(ui->speedSpinner, qOverload<int>(&QSpinBox::valueChanged), this,
-            &PlaybackWidget::playbackSpeedChanged);
     connect(ui->filterComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [&](int index)
             {
@@ -165,6 +205,7 @@ PlaybackWidget::PlaybackWidget(const QAction &play_pause_command,
     connectButtonToAction(ui->stopButton, &stop_command);
 
     setupZoomComboBox(initial_zoom);
+    setupSpeedComboBox(100);
 }
 
 PlaybackWidget::~PlaybackWidget()
@@ -214,7 +255,7 @@ void PlaybackWidget::reset(const Document &doc)
 
 int PlaybackWidget::getPlaybackSpeed() const
 {
-    return ui->speedSpinner->value();
+    return myPlaybackSpeed;
 }
 
 void PlaybackWidget::setPlaybackMode(bool isPlaying)
@@ -249,7 +290,8 @@ PlaybackWidget::setupZoomComboBox(double initial_zoom)
     ui->zoomComboBox->setStyleSheet(
         QStringLiteral("QComboBox[acceptableInput=false] { color: red; }"));
 
-    ui->zoomComboBox->setValidator(new PercentageValidator(ui->zoomComboBox));
+    ui->zoomComboBox->setValidator(
+        new PercentageValidator(ViewOptions::MIN_ZOOM, ViewOptions::MAX_ZOOM, ui->zoomComboBox));
 
     connect(ui->zoomComboBox, &QComboBox::currentTextChanged,
             [this](const QString &text) {
@@ -263,5 +305,52 @@ PlaybackWidget::setupZoomComboBox(double initial_zoom)
                                ViewOptions::MIN_ZOOM, ViewOptions::MAX_ZOOM);
                 emit zoomChanged(percentage);
             });
+}
+
+void
+PlaybackWidget::setupSpeedComboBox(int initial_speed)
+{
+    for (int speed : SPEED_LEVELS)
+        ui->speedComboBox->addItem(percentToString(speed));
+
+    myPlaybackSpeed = initial_speed;
+    ui->speedComboBox->setCurrentIndex(
+        ui->speedComboBox->findText(percentToString(initial_speed)));
+
+    ui->speedComboBox->setStyleSheet(
+        QStringLiteral("QComboBox[acceptableInput=false] { color: red; }"));
+
+    auto validator = new PercentageValidator(
+        MIN_SPEED, MAX_SPEED, [this]() { return myPlaybackSpeed; }, ui->speedComboBox);
+    ui->speedComboBox->setValidator(validator);
+    // Without this, typing "10" would autocomplete to the "100%" preset.
+    ui->speedComboBox->setCompleter(nullptr);
+
+    // Unlike zoom, the speed reaches live playback, so it only applies on commit.
+    connect(ui->speedComboBox, &QComboBox::currentTextChanged, this, [this]() {
+        ui->speedComboBox->style()->unpolish(ui->speedComboBox);
+        ui->speedComboBox->style()->polish(ui->speedComboBox);
+    });
+
+    auto commit = [this, validator](const QString &text) {
+        const std::optional<int> speed = parseWholePercent(text, validator->locale());
+        if (!speed)
+            return;
+
+        // The arrow keys and mouse wheel step from the current index, so keep it
+        // in sync when a preset is typed.
+        const int index = ui->speedComboBox->findText(percentToString(*speed));
+        if (index >= 0)
+            ui->speedComboBox->setCurrentIndex(index);
+
+        if (*speed == myPlaybackSpeed)
+            return;
+
+        myPlaybackSpeed = *speed;
+        emit playbackSpeedChanged(myPlaybackSpeed);
+    };
+    connect(ui->speedComboBox, &QComboBox::textActivated, this, commit);
+    connect(ui->speedComboBox->lineEdit(), &QLineEdit::editingFinished, this,
+            [this, commit]() { commit(ui->speedComboBox->currentText()); });
 }
 
