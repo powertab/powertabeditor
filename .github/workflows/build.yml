@@ -37,7 +37,7 @@ jobs:
 
   build-macos:
 
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
     - uses: actions/checkout@v7
@@ -54,7 +54,7 @@ jobs:
       uses: jurplel/install-qt-action@v4
       with:
         arch: clang_64
-        version: 6.8.0
+        version: 6.12.*
 
     - name: Generate Project
       run: cmake -S ${GITHUB_WORKSPACE} -B ${{runner.workspace}}/build -G Ninja -DCMAKE_BUILD_TYPE=Release
