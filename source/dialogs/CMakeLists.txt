@@ -155,7 +155,6 @@ pte_library(
     MOC_HEADERS ${moc_headers}
     FORMS ${forms}
     DEPENDS
-        pteapp
         pteaudio
         ptescore
         Qt::Widgets

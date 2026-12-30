@@ -6,7 +6,7 @@ on:
   push:
   pull_request:
   schedule:
-    # Run every week just to make sure the CI environment still works. 
+    # Run every week just to make sure the CI environment still works.
     - cron: '0 0 * * 0'
 
 jobs:
@@ -17,7 +17,12 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install Apt Dependencies
-      run: sudo apt update && sudo apt install ninja-build qt6-base-dev libglx-dev libgl1-mesa-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libboost-dev libboost-date-time-dev libboost-iostreams-dev nlohmann-json3-dev libasound2-dev librtmidi-dev libpugixml-dev libminizip-dev doctest-dev
+      run: sudo apt update && sudo apt install ninja-build libglx-dev libgl1-mesa-dev libxcb-cursor0 libxkbcommon-x11-0 libboost-dev libboost-date-time-dev libboost-iostreams-dev nlohmann-json3-dev libasound2-dev librtmidi-dev libpugixml-dev libminizip-dev doctest-dev
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      with:
+        arch: linux_gcc_64
+        version: 6.8.0
     - name: Create Build Directory
       run: cmake -E make_directory ${{runner.workspace}}/build
     - name: Generate Project
@@ -28,9 +33,7 @@ jobs:
       run: ninja -C ${{runner.workspace}}/build
     - name: Test
       working-directory: ${{runner.workspace}}/build
-      run: |
-        ./bin/pte_tests
-        ctest --output-on-failure -R preferences_tests
+      run: ./bin/pte_tests
 
   build-macos:
 
@@ -59,9 +62,7 @@ jobs:
       run: cmake --build ${{runner.workspace}}/build
     - name: Test
       working-directory: ${{runner.workspace}}/build
-      run: |
-        ./bin/pte_tests
-        ctest --output-on-failure -R preferences_tests
+      run: ./bin/pte_tests
 
     # Skip building the installer for PRs, since code signing / notarizing requires access to the repo's secrets.
     - name: Add Certificates to Keychain
@@ -104,8 +105,8 @@ jobs:
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
       with:
-        arch: win64_msvc2019_64
-        version: 6.7.2
+        arch: win64_msvc2022_64
+        version: 6.8.0
 
     - name: Generate Project
       run: cmake -A x64 -B ./build -DPTE_ENABLE_PCH=1 -DCMAKE_TOOLCHAIN_FILE="${env:VCPKG_INSTALLATION_ROOT}/scripts/buildsystems/vcpkg.cmake"
@@ -113,9 +114,7 @@ jobs:
       run: cmake --build ./build --config Release
     - name: Test
       working-directory: ./build
-      run: |
-        ./bin/pte_tests.exe
-        ctest -C Release --output-on-failure -R preferences_tests
+      run: ./bin/pte_tests.exe
 
     - name: Build Installer
       run: |

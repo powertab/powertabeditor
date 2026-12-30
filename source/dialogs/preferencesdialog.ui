@@ -28,207 +28,6 @@
      <property name="currentIndex">
       <number>0</number>
      </property>
-     <widget class="QWidget" name="midiTab">
-      <attribute name="title">
-       <string>MIDI</string>
-      </attribute>
-      <layout class="QVBoxLayout" name="verticalLayout_4">
-       <item>
-        <widget class="QGroupBox" name="groupBox_2">
-         <property name="title">
-          <string>Playback</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_3">
-          <item>
-           <layout class="QFormLayout" name="formLayout">
-<property name="fieldGrowthPolicy">
-             <enum>QFormLayout::FieldGrowthPolicy::ExpandingFieldsGrow</enum>
-            </property>
-              <property name="formAlignment">
-               <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>
-              </property>
-<property name="labelAlignment">
-              <set>Qt::AlignmentFlag::AlignLeft</set>
-             </property>
-            <item row="0" column="0">
-             <widget class="QLabel" name="midiOutputDeviceLabel">
-              <property name="text">
-               <string>MIDI Output Device:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="0" column="1">
-             <widget class="QComboBox" name="midiPortComboBox"/>
-            </item>
-            <item row="1" column="0">
-             <widget class="QLabel" name="vibratoStrengthLabel">
-              <property name="text">
-               <string>Vibrato Strength:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="1" column="1">
-             <widget class="QSpinBox" name="vibratoStrengthSpinBox"/>
-            </item>
-            <item row="2" column="0">
-             <widget class="QLabel" name="wideVibratoStrengthLabel">
-              <property name="minimumSize">
-               <size>
-                <width>120</width>
-                <height>0</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>Wide Vibrato Strength:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="2" column="1">
-             <widget class="QSpinBox" name="wideVibratoStrengthSpinBox"/>
-            </item>
-            <item row="3" column="0">
-             <widget class="QLabel" name="playNotesWhileEditing">
-              <property name="text">
-               <string>Play Notes While Editing:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="3" column="1">
-             <widget class="QCheckBox" name="playNotesWhileEditingCheckBox"/>
-            </item>
-           </layout>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="groupBox">
-         <property name="title">
-          <string>Metronome</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_2">
-          <item>
-           <layout class="QFormLayout" name="formLayout_2">
-<property name="fieldGrowthPolicy">
-             <enum>QFormLayout::FieldGrowthPolicy::ExpandingFieldsGrow</enum>
-            </property>
-              <property name="formAlignment">
-               <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>
-              </property>
-<property name="labelAlignment">
-              <set>Qt::AlignmentFlag::AlignLeft</set>
-             </property>
-            <item row="0" column="0">
-             <widget class="QLabel" name="metronomeEnabledLabel">
-              <property name="text">
-               <string>Enabled:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="0" column="1">
-             <widget class="QCheckBox" name="metronomeEnabledCheckBox"/>
-            </item>
-            <item row="1" column="0">
-             <widget class="QLabel" name="metronomePresetLabel">
-              <property name="text">
-               <string>Preset:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="1" column="1">
-             <widget class="QComboBox" name="metronomePresetComboBox"/>
-            </item>
-            <item row="2" column="0">
-             <widget class="QLabel" name="strongAccentVolumeLabel">
-              <property name="minimumSize">
-               <size>
-                <width>120</width>
-                <height>0</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>Strong Accent Volume:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="2" column="1">
-             <widget class="QSpinBox" name="strongAccentVolumeSpinBox"/>
-            </item>
-            <item row="3" column="0">
-             <widget class="QLabel" name="weakAccentVolumeLabel">
-              <property name="text">
-               <string>Weak Accent Volume:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="3" column="1">
-             <widget class="QSpinBox" name="weakAccentVolumeSpinBox"/>
-            </item>
-           </layout>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="groupBox_3">
-         <property name="title">
-          <string>Count-In Before Playback</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_5">
-          <item>
-           <layout class="QFormLayout" name="formLayout_4">
-<property name="fieldGrowthPolicy">
-             <enum>QFormLayout::FieldGrowthPolicy::ExpandingFieldsGrow</enum>
-            </property>
-              <property name="formAlignment">
-               <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>
-              </property>
-<property name="labelAlignment">
-              <set>Qt::AlignmentFlag::AlignLeft</set>
-             </property>
-            <item row="0" column="0">
-             <widget class="QLabel" name="countInEnabledLabel">
-              <property name="minimumSize">
-               <size>
-                <width>120</width>
-                <height>0</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>Enabled:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="0" column="1">
-             <widget class="QCheckBox" name="countInEnabledCheckBox"/>
-            </item>
-            <item row="1" column="0">
-             <widget class="QLabel" name="countInPresetLabel">
-              <property name="text">
-               <string>Preset:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="1" column="1">
-             <widget class="QComboBox" name="countInPresetComboBox"/>
-            </item>
-            <item row="2" column="0">
-             <widget class="QLabel" name="countInVolumeLabel">
-              <property name="text">
-               <string>Volume:</string>
-              </property>
-             </widget>
-            </item>
-            <item row="2" column="1">
-             <widget class="QSpinBox" name="countInVolumeSpinBox"/>
-            </item>
-           </layout>
-          </item>
-         </layout>
-        </widget>
-       </item>
-      </layout>
-     </widget>
      <widget class="QWidget" name="generalTab">
       <attribute name="title">
        <string>General</string>
@@ -423,6 +222,207 @@
             </item>
             <item row="1" column="1">
              <widget class="QSpinBox" name="backupIntervalSpinBox"/>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="midiTab">
+      <attribute name="title">
+       <string>MIDI</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayout_4">
+       <item>
+        <widget class="QGroupBox" name="groupBox_2">
+         <property name="title">
+          <string>Playback</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_3">
+          <item>
+           <layout class="QFormLayout" name="formLayout">
+<property name="fieldGrowthPolicy">
+             <enum>QFormLayout::FieldGrowthPolicy::ExpandingFieldsGrow</enum>
+            </property>
+              <property name="formAlignment">
+               <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>
+              </property>
+<property name="labelAlignment">
+              <set>Qt::AlignmentFlag::AlignLeft</set>
+             </property>
+            <item row="0" column="0">
+             <widget class="QLabel" name="midiOutputDeviceLabel">
+              <property name="text">
+               <string>MIDI Output Device:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="0" column="1">
+             <widget class="QComboBox" name="midiPortComboBox"/>
+            </item>
+            <item row="1" column="0">
+             <widget class="QLabel" name="vibratoStrengthLabel">
+              <property name="text">
+               <string>Vibrato Strength:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="1" column="1">
+             <widget class="QSpinBox" name="vibratoStrengthSpinBox"/>
+            </item>
+            <item row="2" column="0">
+             <widget class="QLabel" name="wideVibratoStrengthLabel">
+              <property name="minimumSize">
+               <size>
+                <width>120</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>Wide Vibrato Strength:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="2" column="1">
+             <widget class="QSpinBox" name="wideVibratoStrengthSpinBox"/>
+            </item>
+            <item row="3" column="0">
+             <widget class="QLabel" name="playNotesWhileEditing">
+              <property name="text">
+               <string>Play Notes While Editing:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="3" column="1">
+             <widget class="QCheckBox" name="playNotesWhileEditingCheckBox"/>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox">
+         <property name="title">
+          <string>Metronome</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_2">
+          <item>
+           <layout class="QFormLayout" name="formLayout_2">
+<property name="fieldGrowthPolicy">
+             <enum>QFormLayout::FieldGrowthPolicy::ExpandingFieldsGrow</enum>
+            </property>
+              <property name="formAlignment">
+               <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>
+              </property>
+<property name="labelAlignment">
+              <set>Qt::AlignmentFlag::AlignLeft</set>
+             </property>
+            <item row="0" column="0">
+             <widget class="QLabel" name="metronomeEnabledLabel">
+              <property name="text">
+               <string>Enabled:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="0" column="1">
+             <widget class="QCheckBox" name="metronomeEnabledCheckBox"/>
+            </item>
+            <item row="1" column="0">
+             <widget class="QLabel" name="metronomePresetLabel">
+              <property name="text">
+               <string>Preset:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="1" column="1">
+             <widget class="QComboBox" name="metronomePresetComboBox"/>
+            </item>
+            <item row="2" column="0">
+             <widget class="QLabel" name="strongAccentVolumeLabel">
+              <property name="minimumSize">
+               <size>
+                <width>120</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>Strong Accent Volume:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="2" column="1">
+             <widget class="QSpinBox" name="strongAccentVolumeSpinBox"/>
+            </item>
+            <item row="3" column="0">
+             <widget class="QLabel" name="weakAccentVolumeLabel">
+              <property name="text">
+               <string>Weak Accent Volume:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="3" column="1">
+             <widget class="QSpinBox" name="weakAccentVolumeSpinBox"/>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox_3">
+         <property name="title">
+          <string>Count-In Before Playback</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_5">
+          <item>
+           <layout class="QFormLayout" name="formLayout_4">
+<property name="fieldGrowthPolicy">
+             <enum>QFormLayout::FieldGrowthPolicy::ExpandingFieldsGrow</enum>
+            </property>
+              <property name="formAlignment">
+               <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>
+              </property>
+<property name="labelAlignment">
+              <set>Qt::AlignmentFlag::AlignLeft</set>
+             </property>
+            <item row="0" column="0">
+             <widget class="QLabel" name="countInEnabledLabel">
+              <property name="minimumSize">
+               <size>
+                <width>120</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>Enabled:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="0" column="1">
+             <widget class="QCheckBox" name="countInEnabledCheckBox"/>
+            </item>
+            <item row="1" column="0">
+             <widget class="QLabel" name="countInPresetLabel">
+              <property name="text">
+               <string>Preset:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="1" column="1">
+             <widget class="QComboBox" name="countInPresetComboBox"/>
+            </item>
+            <item row="2" column="0">
+             <widget class="QLabel" name="countInVolumeLabel">
+              <property name="text">
+               <string>Volume:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="2" column="1">
+             <widget class="QSpinBox" name="countInVolumeSpinBox"/>
             </item>
            </layout>
           </item>

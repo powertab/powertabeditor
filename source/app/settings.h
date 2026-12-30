@@ -23,8 +23,6 @@
 #include <score/tuning.h>
 #include <util/settingstree.h>
 
-class QWidget;
-
 /// Preference for whether the score should follow the system default colors,
 /// or always use a light / dark theme.
 enum class ScoreTheme : int
@@ -40,9 +38,6 @@ enum class ApplicationTheme : int
     Light,
     Dark
 };
-
-void applyApplicationTheme(ApplicationTheme theme, const QString &systemStyle);
-void refreshStyleOnPaletteChange(QWidget &widget);
 
 /// All predefined settings and their default values.
 namespace Settings

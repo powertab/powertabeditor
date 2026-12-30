@@ -127,13 +127,14 @@
 #include <formats/fileformatmanager.h>
 
 #include <QActionGroup>
-#include <QApplication>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDockWidget>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -144,7 +145,7 @@
 #include <QPrintPreviewDialog>
 #include <QRegularExpression>
 #include <QScrollArea>
-#include <QStyle>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -160,6 +161,22 @@
 #include <widgets/mixer/mixer.h>
 #include <widgets/playback/playbackwidget.h>
 #include <widgets/toolbox/toolbox.h>
+
+static void applyApplicationTheme(ApplicationTheme theme)
+{
+    switch (theme)
+    {
+        case ApplicationTheme::SystemDefault:
+            QGuiApplication::styleHints()->unsetColorScheme();
+            break;
+        case ApplicationTheme::Light:
+            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+            break;
+        case ApplicationTheme::Dark:
+            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+            break;
+    }
+}
 
 PowerTabEditor::PowerTabEditor()
     : QMainWindow(nullptr),
@@ -204,8 +221,7 @@ PowerTabEditor::PowerTabEditor()
     mySettingsManager->load(Paths::getConfigDir());
 
     auto updateApplicationTheme =
-        [this, systemStyle = QApplication::style()->objectName(),
-         currentTheme = ApplicationTheme::SystemDefault]() mutable {
+        [this, currentTheme = ApplicationTheme::SystemDefault]() mutable {
             ApplicationTheme theme;
             {
                 auto settings = mySettingsManager->getReadHandle();
@@ -213,7 +229,7 @@ PowerTabEditor::PowerTabEditor()
             }
             if (theme != currentTheme)
             {
-                applyApplicationTheme(theme, systemStyle);
+                applyApplicationTheme(theme);
                 currentTheme = theme;
             }
         };
@@ -250,7 +266,6 @@ PowerTabEditor::PowerTabEditor()
     // area, since the native one can be invisible (e.g. on macOS).
     setStyleSheet("QMainWindow::separator { background: palette(mid); "
                   "width: 1px; height: 1px; }");
-    refreshStyleOnPaletteChange(*this);
     setMinimumSize(800, 600);
     setWindowState(Qt::WindowMaximized);
     setWindowTitle(getApplicationName());
@@ -2103,6 +2118,17 @@ void PowerTabEditor::editViewFilters()
 void PowerTabEditor::info(void)
 {
     InfoDialog(this).exec();
+}
+
+bool PowerTabEditor::event(QEvent *event)
+{
+    if (event->type() == QEvent::ApplicationPaletteChange)
+    {
+        // Reapply inherited style sheets after Qt has propagated the new palette.
+        QTimer::singleShot(0, this, [this]() { setStyleSheet(styleSheet()); });
+    }
+
+    return QMainWindow::event(event);
 }
 
 bool PowerTabEditor::eventFilter(QObject *object, QEvent *event)

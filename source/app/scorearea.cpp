@@ -340,8 +340,9 @@ bool ScoreArea::event(QEvent *event)
     // palette is changed.
     if (event->type() == QEvent::PaletteChange)
     {
-        if (myActivePalette == myDefaultPalette)
-            setBackgroundBrush(palette().color(QPalette::Base));
+        if (myActivePalette)
+            setBackgroundBrush(myActivePalette->color(QPalette::Base));
+
         if (!myDisableRedraw && myDocument)
             this->renderDocument(*myDocument);
 

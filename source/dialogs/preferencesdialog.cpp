@@ -26,8 +26,6 @@
 #include <score/generalmidi.h>
 #include <util/tostring.h>
 
-#include <QTabBar>
-
 typedef std::pair<std::string, std::string> MidiApiAndPort;
 Q_DECLARE_METATYPE(MidiApiAndPort)
 
@@ -40,8 +38,6 @@ PreferencesDialog::PreferencesDialog(QWidget *parent,
       myDictionary(dictionary)
 {
     ui->setupUi(this);
-    ui->tabWidget->tabBar()->moveTab(1, 0);
-    ui->tabWidget->setCurrentWidget(ui->generalTab);
 
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(ui->buttonBox, &QDialogButtonBox::rejected, this,

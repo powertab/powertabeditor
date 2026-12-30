@@ -274,6 +274,8 @@ private slots:
     void info(void);
 
 protected:
+    bool event(QEvent *event) override;
+
     /// Handle key presses for 0-9 when entering tab numbers.
     virtual bool eventFilter(QObject *object, QEvent *event) override;
 

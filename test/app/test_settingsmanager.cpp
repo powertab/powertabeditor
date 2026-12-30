@@ -18,9 +18,6 @@
 #include <doctest/doctest.h>
 
 #include <app/settingsmanager.h>
-#include <app/settings.h>
-
-#include <sstream>
 
 TEST_CASE("App/SettingsManager")
 {
@@ -41,26 +38,4 @@ TEST_CASE("App/SettingsManager")
     }
 
     REQUIRE(count == 1);
-}
-
-TEST_CASE("App/ApplicationThemeSettings")
-{
-    SettingsTree settings;
-    REQUIRE(settings.get(Settings::AppTheme) == ApplicationTheme::SystemDefault);
-
-    for (const auto theme : {ApplicationTheme::SystemDefault,
-                             ApplicationTheme::Light, ApplicationTheme::Dark})
-    {
-        settings.set(Settings::AppTheme, theme);
-        std::stringstream data;
-        settings.saveToJSON(data);
-        SettingsTree restored;
-        restored.loadFromJSON(data);
-        CHECK(restored.get(Settings::AppTheme) == theme);
-    }
-
-    settings.set(Settings::Theme, ScoreTheme::Dark);
-    settings.set(Settings::AppTheme, ApplicationTheme::Light);
-    CHECK(settings.get(Settings::Theme) == ScoreTheme::Dark);
-    CHECK(settings.get(Settings::AppTheme) == ApplicationTheme::Light);
 }

@@ -42,7 +42,6 @@ pte_library(
     MOC_HEADERS ${moc_headers}
     DEPENDS
         PUBLIC
-            pteapp
             ptescore
             Qt::Core
         PRIVATE
