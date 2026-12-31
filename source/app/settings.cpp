@@ -47,7 +47,7 @@ const Setting<int> SystemSpacing("app/system_spacing", 50);
 const Setting<int> ToolboxIconSize("app/toolbox_icon_size",
                                    ToolBox::DEFAULT_ICON_SIZE);
 
-const Setting<ScoreTheme> Theme("app/score_theme", ScoreTheme::SystemDefault);
+const Setting<ScoreTheme> Theme("app/score_theme", ScoreTheme::Application);
 
 const Setting<ApplicationTheme> AppTheme("app/application_theme",
                                          ApplicationTheme::SystemDefault);
@@ -140,7 +140,7 @@ SettingValueConverter<ScoreTheme>::from(const SettingsTree::SettingValue &v)
     else if (name == theDarkName)
         return ScoreTheme::Dark;
     else
-        return ScoreTheme::SystemDefault;
+        return ScoreTheme::Application;
 }
 
 SettingsTree::SettingValue

@@ -23,11 +23,11 @@
 #include <score/tuning.h>
 #include <util/settingstree.h>
 
-/// Preference for whether the score should follow the system default colors,
+/// Preference for whether the score should follow the application colors,
 /// or always use a light / dark theme.
 enum class ScoreTheme : int
 {
-    SystemDefault,
+    Application,
     Light,
     Dark
 };

@@ -43,6 +43,9 @@ Power Tab Editor 2.0 - A powerful cross platform guitar tablature viewer and edi
 - Complete customization of keyboard shortcuts
 - Importing of Guitar Pro tabs
 
+The score theme can follow the application theme or be set independently to
+light or dark.
+
 ### Supported File Types
 - .pt2
 - .ptb
