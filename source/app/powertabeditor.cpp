@@ -3734,6 +3734,10 @@ void PowerTabEditor::setupNewTab()
     auto scorearea = new ScoreArea(*mySettingsManager, this);
     scorearea->renderDocument(doc);
     scorearea->installEventFilter(this);
+    connect(scorearea, &ScoreArea::zoomInRequested, myZoomInCommand,
+            &QAction::trigger);
+    connect(scorearea, &ScoreArea::zoomOutRequested, myZoomOutCommand,
+            &QAction::trigger);
 
     // Connect the signals for mouse clicks on time signatures, barlines, etc.
     // to the appropriate event handlers.

@@ -41,6 +41,7 @@ Power Tab Editor 2.0 - A powerful cross platform guitar tablature viewer and edi
 - Tabbed layout for opening multiple files at the same time
 - Mixer interface for adjusting volumes during playback
 - Complete customization of keyboard shortcuts
+- Zooming the score with Ctrl (Cmd on macOS) + mouse wheel, or by pinching on a touchpad
 - Importing of Guitar Pro tabs
 
 ### Supported File Types
