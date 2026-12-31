@@ -72,11 +72,17 @@ public:
 signals:
     void itemClicked(ScoreItem item, const ConstScoreLocation &location,
                      ScoreItemAction action);
+    void zoomInRequested();
+    void zoomOutRequested();
 
 protected:
     virtual void focusInEvent(QFocusEvent *event) override;
     virtual void focusOutEvent(QFocusEvent *event) override;
+    /// Zooms when scrolling with Ctrl (Cmd on macOS) held down.
+    void wheelEvent(QWheelEvent *event) override;
     bool event(QEvent *event) override;
+    /// Zooms when pinching on a touchpad.
+    bool viewportEvent(QEvent *event) override;
 
 private:
     /// Adjusts the scroll location whenever the caret moves.
@@ -110,6 +116,10 @@ private:
     bool myDisableRedraw;
     /// Set while adjustScroll() is running, to ignore nested calls.
     bool myIsAdjustingScroll;
+    /// Wheel rotation not yet converted into a zoom step.
+    int myZoomWheelDelta = 0;
+    /// Pinch scaling not yet converted into a zoom step.
+    double myZoomPinchDelta = 0;
 };
 
 #endif

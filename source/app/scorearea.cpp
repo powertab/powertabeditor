@@ -29,9 +29,11 @@
 #include <QDebug>
 #include <QGraphicsItem>
 #include <QGraphicsSceneDragDropEvent>
+#include <QNativeGestureEvent>
 #include <QPrinter>
 #include <QScopedValueRollback>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <score/score.h>
 
 void ScoreArea::Scene::dragEnterEvent(QGraphicsSceneDragDropEvent *event)
@@ -316,6 +318,67 @@ void ScoreArea::focusOutEvent(QFocusEvent *)
 {
     // Redraw the caret to indicate that the score has lost focus.
     myScene.update(myCaretPainter->sceneBoundingRect());
+}
+
+void ScoreArea::wheelEvent(QWheelEvent *event)
+{
+    // Qt maps the Cmd key to ControlModifier on macOS.
+    if (!(event->modifiers() & Qt::ControlModifier))
+    {
+        myZoomWheelDelta = 0;
+        QGraphicsView::wheelEvent(event);
+        return;
+    }
+
+    event->accept();
+
+    // Don't keep zooming from a touchpad's inertial scrolling.
+    if (event->phase() == Qt::ScrollMomentum)
+        return;
+
+    const int delta = event->angleDelta().y();
+    if ((delta > 0 && myZoomWheelDelta < 0) ||
+        (delta < 0 && myZoomWheelDelta > 0))
+    {
+        myZoomWheelDelta = 0;
+    }
+
+    // Touchpads and high-resolution mice report fractions of a wheel step.
+    myZoomWheelDelta += delta;
+    for (; myZoomWheelDelta >= QWheelEvent::DefaultDeltasPerStep;
+         myZoomWheelDelta -= QWheelEvent::DefaultDeltasPerStep)
+    {
+        emit zoomInRequested();
+    }
+    for (; myZoomWheelDelta <= -QWheelEvent::DefaultDeltasPerStep;
+         myZoomWheelDelta += QWheelEvent::DefaultDeltasPerStep)
+    {
+        emit zoomOutRequested();
+    }
+}
+
+bool ScoreArea::viewportEvent(QEvent *event)
+{
+    if (event->type() != QEvent::NativeGesture)
+        return QGraphicsView::viewportEvent(event);
+
+    auto gesture = static_cast<QNativeGestureEvent *>(event);
+    if (gesture->gestureType() == Qt::BeginNativeGesture)
+        myZoomPinchDelta = 0;
+
+    if (gesture->gestureType() != Qt::ZoomNativeGesture)
+        return QGraphicsView::viewportEvent(event);
+
+    // Each event reports the change in scale since the previous one.
+    static constexpr double PINCH_STEP = 0.1;
+    myZoomPinchDelta += gesture->value();
+    for (; myZoomPinchDelta >= PINCH_STEP; myZoomPinchDelta -= PINCH_STEP)
+        emit zoomInRequested();
+    for (; myZoomPinchDelta <= -PINCH_STEP; myZoomPinchDelta += PINCH_STEP)
+        emit zoomOutRequested();
+
+    event->accept();
+    return true;
 }
 
 void ScoreArea::refreshZoom()
