@@ -43,6 +43,9 @@ Power Tab Editor 2.0 - A powerful cross platform guitar tablature viewer and edi
 - Complete customization of keyboard shortcuts
 - Importing of Guitar Pro tabs
 
+The score theme can follow the application theme or be set independently to
+light or dark.
+
 ### Supported File Types
 - .pt2
 - .ptb
@@ -76,7 +79,7 @@ Power Tab Editor 2.0 - A powerful cross platform guitar tablature viewer and edi
   * rational
   * signals2
   * stacktrace
-* [Qt](http://qt-project.org/) >= 6.2 version or greater
+* [Qt](http://qt-project.org/) >= 6.8 version or greater
 * [nlohmann-json](https://github.com/nlohmann/json) >= 3.7.3
 * [RtMidi](https://www.music.mcgill.ca/~gary/rtmidi/) >= 4.0
 * [pugixml](https://pugixml.org/)
@@ -110,6 +113,7 @@ You'll have to update the variables for your specific paths to `$vcpkg_exe_path`
 * Install dependencies:
   * `sudo apt update`
   * `sudo apt install cmake qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libboost-dev libboost-date-time-dev libboost-iostreams-dev nlohmann-json3-dev libasound2-dev librtmidi-dev libpugixml-dev libminizip-dev doctest-dev`
+    * If your distribution provides Qt older than 6.8, install a newer Qt release separately, for example with https://github.com/miurahr/aqtinstall.
     * You may also need to install `libglx-dev libgl1-mesa-dev` along with Qt6
   * `sudo apt install timidity-daemon` - timidity is not required for building, but is a good sequencer for MIDI playback.
   * Optionally, use [Ninja](http://martine.github.io/ninja/) instead of `make` (`sudo apt install ninja-build`)

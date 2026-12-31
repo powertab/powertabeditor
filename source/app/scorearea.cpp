@@ -340,6 +340,9 @@ bool ScoreArea::event(QEvent *event)
     // palette is changed.
     if (event->type() == QEvent::PaletteChange)
     {
+        if (myActivePalette)
+            setBackgroundBrush(myActivePalette->color(QPalette::Base));
+
         if (!myDisableRedraw && myDocument)
             this->renderDocument(*myDocument);
 
@@ -362,7 +365,7 @@ ScoreArea::loadTheme(const SettingsManager &settings_manager, bool redraw)
 
     switch (theme)
     {
-        case ScoreTheme::SystemDefault:
+        case ScoreTheme::Application:
             myActivePalette = myDefaultPalette;
             break;
         case ScoreTheme::Light:
@@ -376,9 +379,10 @@ ScoreArea::loadTheme(const SettingsManager &settings_manager, bool redraw)
     if (myActivePalette != prev_palette)
     {
         myDisableRedraw = true;
-        setPalette(*myActivePalette);
+        setPalette(theme == ScoreTheme::Application ? QPalette()
+                                                   : *myActivePalette);
         // A parent style sheet can keep the viewport's text color stale.
-        viewport()->setPalette(theme == ScoreTheme::SystemDefault
+        viewport()->setPalette(theme == ScoreTheme::Application
                                    ? QPalette()
                                    : *myActivePalette);
         setBackgroundBrush(myActivePalette->color(QPalette::Base));

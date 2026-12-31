@@ -3041,6 +3041,11 @@
         <translation>ச்கோர் தீம்:</translation>
     </message>
     <message>
+        <location filename="../source/dialogs/preferencesdialog.ui" line="118"/>
+        <source>Application Theme</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../source/dialogs/preferencesdialog.ui" line="263"/>
         <source>System Default</source>
         <translation>கணினி இயல்புநிலை</translation>

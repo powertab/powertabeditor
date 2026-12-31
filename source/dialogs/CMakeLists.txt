@@ -155,6 +155,7 @@ pte_library(
     MOC_HEADERS ${moc_headers}
     FORMS ${forms}
     DEPENDS
+        pteaudio
         ptescore
         Qt::Widgets
 )

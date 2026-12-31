@@ -23,9 +23,16 @@
 #include <score/tuning.h>
 #include <util/settingstree.h>
 
-/// Preference for whether the score should follow the system default colors,
+/// Preference for whether the score should follow the application colors,
 /// or always use a light / dark theme.
 enum class ScoreTheme : int
+{
+    Application,
+    Light,
+    Dark
+};
+
+enum class ApplicationTheme : int
 {
     SystemDefault,
     Light,
@@ -41,6 +48,7 @@ namespace Settings
     extern const Setting<QByteArray> WindowState;
     extern const Setting<std::vector<std::string>> RecentFiles;
     extern const Setting<ScoreTheme> Theme;
+    extern const Setting<ApplicationTheme> AppTheme;
     extern const Setting<bool> OpenFilesInNewWindow;
     extern const Setting<bool> DrawSystemOutline;
     extern const Setting<int> SystemSpacing;
@@ -80,6 +88,13 @@ struct SettingValueConverter<ScoreTheme>
 {
     static ScoreTheme from(const SettingsTree::SettingValue &v);
     static SettingsTree::SettingValue to(const ScoreTheme &theme);
+};
+
+template <>
+struct SettingValueConverter<ApplicationTheme>
+{
+    static ApplicationTheme from(const SettingsTree::SettingValue &v);
+    static SettingsTree::SettingValue to(const ApplicationTheme &theme);
 };
 
 #endif

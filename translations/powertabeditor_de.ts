@@ -3050,6 +3050,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../source/dialogs/preferencesdialog.ui" line="118"/>
+        <source>Application Theme</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../source/dialogs/preferencesdialog.ui" line="263"/>
         <source>System Default</source>
         <translation type="unfinished"></translation>

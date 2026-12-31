@@ -10,6 +10,7 @@ Thanks to the following contributors who worked on this release:
 - @FireSecretly
 
 ### Added
+- Added an application theme preference with system, light, and dark options and live preview.
 - Added preference for whether the outline around each system is drawn (#550)
 - Added a small, medium, large, or extra-large toolbox icon size preference (#580, #491)
 - Ties are now drawn in the tab staff in addition to the standard notation (#561, #515)
